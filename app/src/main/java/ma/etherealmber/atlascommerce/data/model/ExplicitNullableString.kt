@@ -16,6 +16,16 @@ class ExplicitNullableStringJsonAdapter : JsonAdapter<ExplicitNullableString>() 
     }
 
     override fun toJson(writer: JsonWriter, value: ExplicitNullableString?) {
-        if (value?.value == null) writer.nullValue() else writer.value(value.value)
+        if (value?.value == null) {
+            val previousSerializeNulls = writer.serializeNulls
+            writer.serializeNulls = true
+            try {
+                writer.nullValue()
+            } finally {
+                writer.serializeNulls = previousSerializeNulls
+            }
+        } else {
+            writer.value(value.value)
+        }
     }
 }
