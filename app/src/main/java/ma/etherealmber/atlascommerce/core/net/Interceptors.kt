@@ -425,7 +425,7 @@ class SessionGuardInterceptor(
     private companion object {
         const val MAX_PEEK = 4096L
         val CODE_REGEX = Regex("\"code\"\\s*:\\s*\"([A-Z0-9_]+)\"")
-        val ERROR_MESSAGE_REGEX = Regex("\"error\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\")
+        val ERROR_MESSAGE_REGEX = Regex("\"error\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
         val USER_MISTAKE_CODES = setOf(
             "BAD_PASSWORD",
             "PASSWORD_REQUIRED",

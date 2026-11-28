@@ -24,7 +24,7 @@ public final class LegacySourceQuarantine {
      * or Windows {@code dubious ownership} exit 128).
      */
     public static final Set<String> EXPECTED_APP_SRC_FILES = Collections.unmodifiableSet(
-        new TreeSet<>(List.of(
+        new TreeSet<>(
             "androidTest/java/ma/etherealmber/atlascommerce/Android11StartupSmokeTest.kt",
             "androidTest/java/ma/etherealmber/atlascommerce/ui/components/AtlasAnimatedBrandTest.kt",
             "androidTest/java/ma/etherealmber/atlascommerce/ui/components/AtlasMobileWelcomeScreenTest.kt",
@@ -85,10 +85,12 @@ public final class LegacySourceQuarantine {
             "main/java/ma/etherealmber/atlascommerce/data/FinanceReportCache.kt",
             "main/java/ma/etherealmber/atlascommerce/data/OfflineCache.kt",
             "main/java/ma/etherealmber/atlascommerce/data/ThermalPrinter.kt",
+            "main/java/ma/etherealmber/atlascommerce/data/model/ExplicitNullableString.kt",
             "main/java/ma/etherealmber/atlascommerce/data/model/Models.kt",
             "main/java/ma/etherealmber/atlascommerce/data/model/ProductUnit.kt",
             "main/java/ma/etherealmber/atlascommerce/data/model/StartupRoleRefresh.kt",
             "main/java/ma/etherealmber/atlascommerce/data/repo/AgentContextNeeds.kt",
+            "main/java/ma/etherealmber/atlascommerce/data/repo/AgentPendingOperationStore.kt",
             "main/java/ma/etherealmber/atlascommerce/data/repo/AgentPrompt.kt",
             "main/java/ma/etherealmber/atlascommerce/data/repo/AssistSseFrameParser.kt",
             "main/java/ma/etherealmber/atlascommerce/data/repo/AuthRepository.kt",
@@ -115,6 +117,7 @@ public final class LegacySourceQuarantine {
             "main/java/ma/etherealmber/atlascommerce/ui/components/AtlasSurprises.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/components/AtlasWordmarkPaths.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/components/BarcodeCameraView.kt",
+            "main/java/ma/etherealmber/atlascommerce/ui/components/DemoSessionUi.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/components/FinanceReportSelection.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/components/FinanceReportViewers.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/components/FloatingDockInsets.kt",
@@ -204,6 +207,7 @@ public final class LegacySourceQuarantine {
             "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/ShieldCheck.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/ShoppingCart.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/SlidersHorizontal.kt",
+            "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/Smartphone.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/Sparkles.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/Square.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/icons/lucide/all/SquareCheck.kt",
@@ -240,6 +244,7 @@ public final class LegacySourceQuarantine {
             "main/java/ma/etherealmber/atlascommerce/ui/screens/employees/EmployeeDirectoryScreen.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/screens/employees/EmployeeDirectoryViewModel.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/screens/employees/EmployeesScreen.kt",
+            "main/java/ma/etherealmber/atlascommerce/ui/screens/home/HomeAnalytics.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/screens/home/HomeScreen.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/screens/home/HomeViewModel.kt",
             "main/java/ma/etherealmber/atlascommerce/ui/screens/legal/LegalScreens.kt",
@@ -307,6 +312,8 @@ public final class LegacySourceQuarantine {
             "main/res/xml/file_paths.xml",
             "test/java/ma/etherealmber/atlascommerce/AgentConversationStateTest.kt",
             "test/java/ma/etherealmber/atlascommerce/AgentLocaleTest.kt",
+            "test/java/ma/etherealmber/atlascommerce/AgentPendingOperationStoreTest.kt",
+            "test/java/ma/etherealmber/atlascommerce/AgentWorkerThreadContractTest.kt",
             "test/java/ma/etherealmber/atlascommerce/AppLanguageTest.kt",
             "test/java/ma/etherealmber/atlascommerce/AppUpdateManagerTest.kt",
             "test/java/ma/etherealmber/atlascommerce/AtlasFormatTest.kt",
@@ -326,6 +333,7 @@ public final class LegacySourceQuarantine {
             "test/java/ma/etherealmber/atlascommerce/core/diagnostics/CrashBreadcrumbPersistenceTest.kt",
             "test/java/ma/etherealmber/atlascommerce/core/diagnostics/CrashReportConsentTest.kt",
             "test/java/ma/etherealmber/atlascommerce/core/net/AtlasVersionHeadersTest.kt",
+            "test/java/ma/etherealmber/atlascommerce/core/net/DemoErrorFallbackTest.kt",
             "test/java/ma/etherealmber/atlascommerce/core/net/RoleRefreshInterceptorTest.kt",
             "test/java/ma/etherealmber/atlascommerce/core/net/SafeReadRetryTest.kt",
             "test/java/ma/etherealmber/atlascommerce/core/net/SessionGuardInvalidationTest.kt",
@@ -352,11 +360,13 @@ public final class LegacySourceQuarantine {
             "test/java/ma/etherealmber/atlascommerce/ui/root/AppResumeRefreshPolicyTest.kt",
             "test/java/ma/etherealmber/atlascommerce/ui/screens/agent/AgentLocalActionsTest.kt",
             "test/java/ma/etherealmber/atlascommerce/ui/screens/agent/AgentStreamingTest.kt",
+            "test/java/ma/etherealmber/atlascommerce/ui/screens/balance/AvailableFinancePeriodsTest.kt",
+            "test/java/ma/etherealmber/atlascommerce/ui/screens/home/DailyMetricsTest.kt",
             "test/java/ma/etherealmber/atlascommerce/ui/screens/products/ProductStockPresentationTest.kt",
             "test/java/ma/etherealmber/atlascommerce/ui/screens/server/ServerSwitchPolicyTest.kt",
             "test/java/ma/etherealmber/atlascommerce/ui/screens/settings/DeveloperDiagnosticsScreenTest.kt",
             "test/java/ma/etherealmber/atlascommerce/ui/screens/settings/ProfileTimeZoneTest.kt",
-            "test/java/ma/etherealmber/atlascommerce/ui/theme/AtlasThemePaletteTest.kt"
+            "test/java/ma/etherealmber/atlascommerce/ui/theme/AtlasThemePaletteTest.kt",
         )));
 
     private static final String V105_SENTINEL =

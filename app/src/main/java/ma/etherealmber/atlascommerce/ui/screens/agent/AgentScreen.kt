@@ -308,6 +308,7 @@ fun AgentScreen(
         focusManager.clearFocus()
     }
     val selectedAppLanguage = LocalAtlasLanguage.current
+    val pendingTextCopiedToast = atlasText("Texte en attente copié.", "Pending text copied.", "تم نسخ النص المعلق.")
     // Financial prompt access cannot be inferred from the mobile role model today: the policy
     // endpoint exposes only isAdmin, so keep money-related prompts admin-only until the API
     // provides an explicit capability set.
@@ -919,7 +920,7 @@ fun AgentScreen(
                                             val transcript = pending.messages.joinToString("\n\n") { "${it.role}: ${it.text}" }
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                             cm?.setPrimaryClip(ClipData.newPlainText("Atlas Agent pending conversation", transcript))
-                                            onToast(atlasText("Texte en attente copié.", "Pending text copied.", "تم نسخ النص المعلق."))
+                                            onToast(pendingTextCopiedToast)
                                         }) {
                                             Text(atlasText("Copier le texte", "Copy text", "نسخ النص"))
                                         }

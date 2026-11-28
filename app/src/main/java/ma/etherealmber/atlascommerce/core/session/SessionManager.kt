@@ -781,7 +781,7 @@ class SessionManager @Inject constructor(
                 if (stillSameSession) runCatching { refreshProfile(rememberAccount = rememberAccount) }
             }
         }
-        return ApiResult.Success(LoginOutcome.SignedIn)
+        return ApiResult.Success(LoginOutcome.SignedIn())
     }
 
     private suspend fun activateDemoSession(
@@ -865,7 +865,12 @@ class SessionManager @Inject constructor(
         }
     }
 
-    fun consumePendingLoginMessage(): String? = _pendingLoginMessage.getAndUpdate { null }
+    fun consumePendingLoginMessage(): String? {
+        while (true) {
+            val current = _pendingLoginMessage.value ?: return null
+            if (_pendingLoginMessage.compareAndSet(current, null)) return current
+        }
+    }
 
     private suspend fun activateIsolatedSession(
         serverUrl: String,

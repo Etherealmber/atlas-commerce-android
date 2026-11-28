@@ -1232,6 +1232,7 @@ fun MainShell(
             remaining = demoRemaining,
             infoRequest = demoInfoRequest,
             onInfoHandled = { demoInfoRequest = 0 },
+            onMarkIntroSeen = appViewModel::markDemoIntroSeen,
             onLeave = onSignOut,
         )
     }
