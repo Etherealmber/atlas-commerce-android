@@ -45,6 +45,21 @@ class AgentStreamingTest {
     }
 
     @Test
+    fun `stream token fragments are accumulated while done reply remains authoritative`() {
+        val streamedTokens = listOf("Bon", "jour", " à vous")
+        assertEquals("Bonjour à vous", streamedTokens.joinToString(separator = ""))
+        assertEquals("Bonjour à vous.", replaceProvisionalReply(streamedTokens.joinToString(""), "Bonjour à vous."))
+    }
+
+    @Test
+    fun `approval keeps the server issued proposal id`() {
+        val json = """{"proposals":[{"proposal_id":"server-proposal-123","type":"inventory_adjustment","requires_approval":true}]}"""
+        val response = Moshi.Builder().build().adapter(AssistChatResponseDto::class.java).fromJson(json)!!
+        assertEquals("server-proposal-123", response.proposals.single().proposalId)
+        assertEquals(true, response.proposals.single().requiresApproval)
+    }
+
+    @Test
     fun `stream final metadata stays attached and proposals keep only server supplied ids`() {
         val finalResponse = AssistChatResponseDto(
             reply = "Stock ajusté sur proposition.",

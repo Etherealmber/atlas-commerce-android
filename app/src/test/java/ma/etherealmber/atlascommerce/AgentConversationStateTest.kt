@@ -1,6 +1,8 @@
 package ma.etherealmber.atlascommerce
 
 import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
 import ma.etherealmber.atlascommerce.data.model.AssistProposalDto
 import ma.etherealmber.atlascommerce.core.ThemeMode
 import ma.etherealmber.atlascommerce.ui.screens.agent.AgentNavigationDestination
@@ -10,10 +12,22 @@ import ma.etherealmber.atlascommerce.ui.screens.agent.isForbiddenAgentRequest
 import ma.etherealmber.atlascommerce.ui.screens.agent.isForbiddenAgentProposal
 import ma.etherealmber.atlascommerce.ui.screens.agent.agentThemeChoiceMode
 import ma.etherealmber.atlascommerce.ui.screens.agent.agentThemeChoiceReply
+import ma.etherealmber.atlascommerce.ui.screens.agent.agentSnapshotMatches
+import ma.etherealmber.atlascommerce.ui.screens.agent.agentReceiptMatches
+import ma.etherealmber.atlascommerce.ui.screens.agent.agentWriteAckMatches
+import ma.etherealmber.atlascommerce.ui.screens.agent.agentReceiptStillCurrent
+import ma.etherealmber.atlascommerce.ui.screens.agent.agentReplayCommand
+import ma.etherealmber.atlascommerce.ui.screens.agent.shouldRejectAgentAttachments
+import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
+import ma.etherealmber.atlascommerce.data.model.AgentHistoryCapabilitiesDto
+import ma.etherealmber.atlascommerce.data.model.AgentPendingOperationDto
+import ma.etherealmber.atlascommerce.ui.screens.agent.isAgentThreadSaveError
+import ma.etherealmber.atlascommerce.ui.screens.agent.isAgentThreadConflictFailure
 import ma.etherealmber.atlascommerce.ui.screens.agent.AgentViewModel
 import ma.etherealmber.atlascommerce.ui.screens.agent.detectExplicitAgentNavigationRequest
 import ma.etherealmber.atlascommerce.ui.screens.agent.mobileNavigationSuggestion
 import ma.etherealmber.atlascommerce.ui.screens.agent.clearSubmittedAgentDraft
+import ma.etherealmber.atlascommerce.ui.screens.agent.agentPendingAccountKey
 import ma.etherealmber.atlascommerce.ui.screens.agent.detectAgentNavigationSuggestion
 import ma.etherealmber.atlascommerce.ui.screens.agent.firstSelectableAgentThread
 import ma.etherealmber.atlascommerce.ui.screens.agent.newestAgentThreadsFirst
@@ -22,6 +36,108 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AgentConversationStateTest {
+
+    @Test
+    fun readbackMustExactlyAcknowledgeSnapshotBeforeVersionCanAdvance() {
+        val snapshot = listOf(AgentThreadMessageDto(role = "user", text = "hello"))
+        val acknowledged = AgentThreadDetailDto(title = "Greeting", messages = snapshot)
+        val stale = AgentThreadDetailDto(title = "Greeting", messages = emptyList())
+
+        assertEquals(true, agentSnapshotMatches("Greeting", snapshot, acknowledged))
+        assertEquals(false, agentSnapshotMatches("Greeting", snapshot, stale))
+        assertEquals(false, agentSnapshotMatches("Different title", snapshot, acknowledged))
+    }
+
+    @Test
+    fun fullSnapshotComparisonDoesNotMistakeAnUiSuffixForTheServerSnapshot() {
+        val full = (0..44).map { AgentThreadMessageDto(role = "user", text = "message-$it") }
+        val suffixOnly = AgentThreadDetailDto(title = "Long", messages = full.takeLast(40))
+        assertEquals(false, agentSnapshotMatches("Long", full, suffixOnly))
+        assertEquals(true, agentSnapshotMatches("Long", full, AgentThreadDetailDto(title = "Long", messages = full)))
+    }
+
+    @Test
+    fun productionAckConfirmsOnlyVersionedExpectedStorageAndReceiptModeRequiresExactId() {
+        val productionAck = AgentThreadWriteAckDto(id = "thread-a", version = "opaque:7", storage = "supabase")
+        assertEquals(true, agentWriteAckMatches("thread-a", "supabase", null, productionAck))
+        assertEquals(false, agentWriteAckMatches("thread-a", "r2", null, productionAck))
+        assertEquals(false, agentWriteAckMatches("thread-a", "supabase", null, null))
+
+        val previewAck = AgentThreadWriteAckDto(
+            id = "thread-a", version = "7", currentVersion = "7", operationId = "a".repeat(32),
+            replayed = false, storage = "supabase-preview",
+        )
+        assertEquals(true, agentWriteAckMatches("thread-a", "supabase-preview", "a".repeat(32), previewAck))
+        assertEquals(false, agentWriteAckMatches("thread-a", "supabase-preview", "b".repeat(32), previewAck))
+        assertEquals(true, agentReceiptMatches("a".repeat(32), "supabase-preview", previewAck))
+        assertEquals(false, agentReceiptMatches("b".repeat(32), "supabase-preview", previewAck))
+        assertEquals(false, agentReceiptMatches("a".repeat(32), "supabase-preview", productionAck))
+        assertEquals(true, agentReceiptStillCurrent(previewAck))
+        assertEquals(false, agentReceiptStillCurrent(previewAck.copy(currentVersion = "opaque:newer")))
+        assertEquals(false, agentReceiptStillCurrent(previewAck.copy(currentVersion = null)))
+    }
+
+    @Test
+    fun previewReplayReusesExactPersistedOperationAndProductionNeverReplays() {
+        val pending = AgentPendingOperationDto(
+            apiBase = "https://shop.example",
+            accountIdentity = "alice",
+            operationId = "a".repeat(32),
+            threadId = "thread-123456",
+            expectedVersion = "opaque:server-revision",
+            title = "Pending",
+            messages = listOf(AgentThreadMessageDto(role = "user", text = "exact saved text")),
+            createdAtMillis = 1L,
+        )
+        val preview = AgentHistoryCapabilitiesDto(
+            storage = "supabase-preview", versionType = "string", requireExpectedVersion = true,
+            operationReceipts = "preview-v1",
+        )
+        val command = agentReplayCommand(pending, preview)
+        assertEquals(pending.threadId, command?.threadId)
+        assertEquals(pending.title, command?.title)
+        assertEquals(pending.expectedVersion, command?.expectedVersion)
+        assertEquals(pending.messages, command?.messages)
+        assertEquals(pending.operationId, command?.operationId)
+
+        val production = AgentHistoryCapabilitiesDto(storage = "supabase", versionType = "string", requireExpectedVersion = true)
+        assertEquals(null, agentReplayCommand(pending, production))
+    }
+
+    @Test
+    fun lostProductionPutAckLeavesUnresolvedAndIsNotInferredFromText() {
+        val saved = AgentThreadWriteAckDto(id = "thread-a", version = "opaque:8", storage = "supabase")
+        assertEquals(true, agentWriteAckMatches("thread-a", "supabase", null, saved))
+        assertEquals(false, agentWriteAckMatches("thread-a", "supabase", null, null))
+        assertEquals(false, agentReceiptStillCurrent(AgentThreadWriteAckDto(
+            operationId = "a".repeat(32), version = "opaque:7", currentVersion = "opaque:8", storage = "supabase-preview",
+        )))
+    }
+
+    @Test
+    fun unsupportedSupabaseAttachmentsAreRejectedRatherThanDropped() {
+        assertEquals(false, shouldRejectAgentAttachments(0))
+        assertEquals(true, shouldRejectAgentAttachments(1))
+        assertEquals(true, shouldRejectAgentAttachments(4))
+    }
+
+    @Test
+    fun workerConflictAndExpiredExistingThreadAreNeverTreatedAsCreateable() {
+        assertEquals(true, isAgentThreadConflictFailure("AGENT_THREAD_CONFLICT", 409, true))
+        assertEquals(true, isAgentThreadConflictFailure("NOT_FOUND", 404, true))
+        assertEquals(false, isAgentThreadConflictFailure("NOT_FOUND", 404, false))
+    }
+
+    @Test
+    fun threadSaveErrorsAreDistinguishedFromAssistantErrors() {
+        assertEquals(true, isAgentThreadSaveError("Conversation save was not confirmed (NETWORK)."))
+        assertEquals(false, isAgentThreadSaveError("Atlas Agent could not answer."))
+    }
+
+    @Test
+    fun pendingScopeUsesStableAccountIdentityIndependentOfRole() {
+        assertEquals("alice@example.com", agentPendingAccountKey(" Alice@Example.com "))
+    }
 
     @Test
     fun sentDraftIsClearedWhenComposerHasWhitespaceAroundSubmittedText() {

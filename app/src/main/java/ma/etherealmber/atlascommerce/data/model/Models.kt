@@ -1059,11 +1059,33 @@ data class RejectMobileActionRequest(
 // ---------------------------------------------------------------------------
 
 @JsonClass(generateAdapter = true)
+data class AgentHistoryCapabilitiesDto(
+    val storage: String? = null,
+    @Json(name = "version_type") val versionType: String? = null,
+    @Json(name = "require_expected_version") val requireExpectedVersion: Boolean? = null,
+    @Json(name = "retention_days") val retentionDays: Int? = null,
+    @Json(name = "image_api") val imageApi: String? = null,
+    @Json(name = "physical_cleanup") val physicalCleanup: String? = null,
+    /** `preview-v1` is currently isolated to the opt-in test environment; production omits it. */
+    @Json(name = "operation_receipts") val operationReceipts: String? = null,
+) {
+    /** Supabase versioned snapshots; do not confuse this with the optional receipt extension. */
+    val supportsSupabaseHistory: Boolean
+        get() = (storage.equals("supabase", ignoreCase = true) || storage.equals("supabase-preview", ignoreCase = true)) &&
+            versionType.equals("string", ignoreCase = true) && requireExpectedVersion == true
+
+    /** Never use the experimental replay routes unless their exact capability is advertised. */
+    val supportsOperationReceipts: Boolean
+        get() = storage.equals("supabase-preview", ignoreCase = true) && operationReceipts == "preview-v1"
+}
+
+@JsonClass(generateAdapter = true)
 data class AssistStatusDto(
     val configured: Boolean = false,
     val provider: String? = null,
     val model: String? = null,
     val hint: String? = null,
+    @Json(name = "agent_history") val agentHistory: AgentHistoryCapabilitiesDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1128,10 +1150,34 @@ data class AgentThreadSummaryDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class AgentThreadSourceDto(
+    val label: String = "",
+    val href: String = "",
+)
+
+@JsonClass(generateAdapter = true)
 data class AgentThreadMessageDto(
     val role: String = "user",
     val text: String = "",
     val ms: Long? = null,
+    val tools: List<AssistToolTraceDto> = emptyList(),
+    val proposals: List<AssistProposalDto> = emptyList(),
+    val sources: List<AgentThreadSourceDto> = emptyList(),
+    val failed: Boolean? = null,
+    val prompt: String? = null,
+    val variants: List<String> = emptyList(),
+    @Json(name = "variant_index") val variantIndex: Int? = null,
+    @Json(name = "approved_ids") val approvedIds: Set<String> = emptySet(),
+    @Json(name = "attachment_refs") val attachmentRefs: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class AgentThreadMetaDto(
+    val version: String? = null,
+    @Json(name = "operation_id") val operationId: String? = null,
+    @Json(name = "current_version") val currentVersion: String? = null,
+    val empty: Boolean? = null,
+    val storage: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1139,12 +1185,38 @@ data class AgentThreadDetailDto(
     val title: String? = null,
     val messages: List<AgentThreadMessageDto> = emptyList(),
     @Json(name = "updated_at") val updatedAt: String? = null,
+    val meta: AgentThreadMetaDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AgentThreadWriteAckDto(
+    val id: String = "",
+    val version: String? = null,
+    @Json(name = "current_version") val currentVersion: String? = null,
+    @Json(name = "operation_id") val operationId: String? = null,
+    val replayed: Boolean? = null,
+    val storage: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AgentPendingOperationDto(
+    @Json(name = "api_base") val apiBase: String,
+    @Json(name = "account_identity") val accountIdentity: String,
+    @Json(name = "operation_id") val operationId: String,
+    @Json(name = "thread_id") val threadId: String,
+    @Json(name = "expected_version") val expectedVersion: String?,
+    val title: String,
+    val messages: List<AgentThreadMessageDto>,
+    @Json(name = "created_at_millis") val createdAtMillis: Long,
+    @Json(name = "resolved_copy_id") val resolvedCopyId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class PutAgentThreadRequest(
     val title: String,
     val messages: List<AgentThreadMessageDto>,
+    @Json(name = "expected_version") val expectedVersion: ExplicitNullableString,
+    @Json(name = "operation_id") val operationId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1152,6 +1224,8 @@ data class AssistToolTraceDto(
     val name: String = "",
     val ok: Boolean = true,
     val error: String? = null,
+    val data: Any? = null,
+    val proposal: AssistProposalDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

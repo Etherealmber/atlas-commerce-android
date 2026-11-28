@@ -49,6 +49,7 @@ import ma.etherealmber.atlascommerce.data.model.ProductImageDto
 import ma.etherealmber.atlascommerce.data.model.ProductImageUploadRequest
 import ma.etherealmber.atlascommerce.data.model.ProductMovementDto
 import ma.etherealmber.atlascommerce.data.model.ProfileUpdateRequest
+import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
 import ma.etherealmber.atlascommerce.data.model.PutAgentThreadRequest
 import ma.etherealmber.atlascommerce.data.model.QrClaimRequest
 import ma.etherealmber.atlascommerce.data.model.QrCompleteDto
@@ -340,11 +341,17 @@ interface AtlasApi {
     @GET("api/admin/agent/threads/{id}")
     suspend fun getAgentThread(@Path("id") id: String): ApiEnvelope<AgentThreadDetailDto>
 
+    @GET("api/admin/agent/threads/{id}/operations/{operationId}")
+    suspend fun getAgentWriteReceipt(
+        @Path("id") id: String,
+        @Path("operationId") operationId: String,
+    ): ApiEnvelope<AgentThreadWriteAckDto>
+
     @PUT("api/admin/agent/threads/{id}")
     suspend fun putAgentThread(
         @Path("id") id: String,
         @Body body: PutAgentThreadRequest,
-    ): ActionAckDto
+    ): ApiEnvelope<AgentThreadWriteAckDto>
 
     @DELETE("api/admin/agent/threads/{id}")
     suspend fun deleteAgentThread(@Path("id") id: String): ActionAckDto
@@ -356,12 +363,18 @@ interface AtlasApi {
     suspend fun assistNextActions(): ApiEnvelope<AssistNextActionsDto>
 
     @POST("api/assist/chat")
-    suspend fun assistChat(@Body body: AssistChatRequest): ApiEnvelope<AssistChatResponseDto>
+    suspend fun assistChat(
+        @Header("Accept-Language") language: String,
+        @Body body: AssistChatRequest,
+    ): ApiEnvelope<AssistChatResponseDto>
 
     @Streaming
     @Headers("Accept: text/event-stream")
     @POST("api/assist/chat/stream")
-    suspend fun assistChatStream(@Body body: AssistChatRequest): Response<ResponseBody>
+    suspend fun assistChatStream(
+        @Header("Accept-Language") language: String,
+        @Body body: AssistChatRequest,
+    ): Response<ResponseBody>
 
     @POST("api/assist/approve")
     suspend fun assistApprove(@Body body: AssistApproveRequest): ApiEnvelope<AssistApproveDto>

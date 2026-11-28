@@ -24,6 +24,9 @@ import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadMetaDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
 import ma.etherealmber.atlascommerce.data.model.AlertItemDto
 import ma.etherealmber.atlascommerce.data.model.AssistApproveDto
 import ma.etherealmber.atlascommerce.data.model.AssistApproveRequest
@@ -575,27 +578,50 @@ class CommerceRepository @Inject constructor(
         runner.envelope { apiProvider.api().listAgentThreads() }
 
     suspend fun getAgentThread(id: String): ApiResult<AgentThreadDetailDto> =
-        runner.envelope { apiProvider.api().getAgentThread(id) }
+        when (val result = runner.envelopeRaw { apiProvider.api().getAgentThread(id) }) {
+            is ApiResult.Failure -> result
+            is ApiResult.Success -> {
+                val envelope = result.data
+                val detail = envelope.data
+                if (detail == null) {
+                    ApiResult.Failure("THREAD_DETAIL_EMPTY", "The server returned no conversation detail.")
+                } else {
+                    ApiResult.Success(
+                        detail.copy(
+                            meta = AgentThreadMetaDto(
+                                version = detail.meta?.version ?: envelope.meta?.version,
+                                operationId = detail.meta?.operationId ?: envelope.meta?.operationId,
+                                currentVersion = detail.meta?.currentVersion ?: envelope.meta?.currentVersion,
+                                empty = detail.meta?.empty ?: envelope.meta?.empty,
+                                storage = detail.meta?.storage ?: envelope.meta?.storage,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
 
     suspend fun putAgentThread(
         id: String,
         title: String,
         messages: List<AgentThreadMessageDto>,
-    ): ApiResult<Unit> {
-        val res = runner.status {
-            apiProvider.api().putAgentThread(
-                id = id,
-                body = PutAgentThreadRequest(
-                    title = title.trim().ifBlank { "Discussion" }.take(48),
-                    messages = messages.takeLast(40),
-                ),
-            )
-        }
-        return when (res) {
-            is ApiResult.Failure -> res
-            is ApiResult.Success -> ApiResult.Success(Unit)
-        }
+        expectedVersion: String?,
+        operationId: String? = null,
+    ): ApiResult<AgentThreadWriteAckDto> = runner.envelope {
+        apiProvider.api().putAgentThread(
+            id = id,
+            body = PutAgentThreadRequest(
+                title = title.trim().ifBlank { "Discussion" }.take(48),
+                messages = messages,
+                expectedVersion = ExplicitNullableString(expectedVersion),
+                operationId = operationId,
+            ),
+        )
     }
+
+    suspend fun getAgentWriteReceipt(id: String, operationId: String): ApiResult<AgentThreadWriteAckDto> =
+        runner.envelope { apiProvider.api().getAgentWriteReceipt(id, operationId) }
+
 
     suspend fun deleteAgentThread(id: String): ApiResult<Unit> {
         val res = runner.status { apiProvider.api().deleteAgentThread(id) }
@@ -630,6 +656,7 @@ class CommerceRepository @Inject constructor(
 
         return runner.envelope {
             apiProvider.api().assistChat(
+                responseLanguage.tag,
                 AssistChatRequest(
                     message = outboundPrompt,
                     userMessage = cleanQuestion,
@@ -668,7 +695,7 @@ class CommerceRepository @Inject constructor(
         )
         return withContext(Dispatchers.IO) {
             try {
-                val response = apiProvider.api().assistChatStream(request)
+                val response = apiProvider.api().assistChatStream(responseLanguage.tag, request)
                 if (response.code() == 404) {
                     // Compatibility fallback is only used before an SSE body has opened.
                     response.errorBody()?.close()

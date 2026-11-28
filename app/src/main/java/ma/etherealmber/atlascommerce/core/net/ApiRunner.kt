@@ -49,6 +49,25 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
         }
     }
 
+    /** Keeps top-level response metadata (for example opaque Agent thread versions). */
+    suspend fun <T> envelopeRaw(block: suspend () -> ApiEnvelope<T>): ApiResult<ApiEnvelope<T>> {
+        return try {
+            val envelope = block()
+            if (envelope.success && envelope.data != null) {
+                ApiResult.Success(envelope)
+            } else {
+                ApiResult.Failure(
+                    code = envelope.code ?: CODE_SERVER,
+                    message = envelope.error ?: envelope.message ?: "Réponse inattendue du serveur.",
+                )
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            failure(t)
+        }
+    }
+
     suspend fun <T : ApiStatus> status(block: suspend () -> T): ApiResult<T> {
         return try {
             val response = block()
