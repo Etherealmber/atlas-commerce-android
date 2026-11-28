@@ -1,6 +1,7 @@
 package ma.etherealmber.atlascommerce.ui.screens.notifications
 
 import ma.etherealmber.atlascommerce.ui.components.rememberApiRefreshAction
+import ma.etherealmber.atlascommerce.ui.components.shouldShowNotificationEnablePrompt
 
 import ma.etherealmber.atlascommerce.ui.i18n.LocalAtlasLanguage
 import ma.etherealmber.atlascommerce.ui.i18n.atlasNotice
@@ -11,6 +12,7 @@ import ma.etherealmber.atlascommerce.ui.i18n.atlasInteger
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import ma.etherealmber.atlascommerce.ui.icons.AtlasIcons as Icons
@@ -40,15 +43,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -79,28 +87,52 @@ fun NotificationsScreen(
     val context = LocalContext.current
     val density = Atlas.density
     val roleLabel = atlasRoleLabel(state.role)
+    val notificationSettingsErrorMessage = atlasText(
+        "Impossible d’ouvrir les paramètres de notification Android.",
+        "Could not open Android notification settings.",
+        "تعذّر فتح إعدادات إشعارات Android.",
+    )
     var showComposeDialog by remember { mutableStateOf(false) }
     var productActionToCreateId by remember { mutableStateOf<Long?>(null) }
-    val systemNotificationsEnabled = runCatching {
+    fun readSystemNotificationsEnabled(): Boolean = runCatching {
         NotificationManagerCompat.from(context).areNotificationsEnabled()
     }.getOrDefault(true)
+    var systemNotificationsEnabled by remember(context) {
+        mutableStateOf(readSystemNotificationsEnabled())
+    }
+    var enablePromptDismissed by rememberSaveable { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                systemNotificationsEnabled = readSystemNotificationsEnabled()
+                enablePromptDismissed = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg -> onToast(msg) }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = density.screenPadding,
-            end = density.screenPadding,
-            top = density.cardMargin + LocalAtlasFloatingTopBarPadding.current,
-            bottom = 28.dp + LocalAtlasFloatingDockPadding.current,
-        ),
-        verticalArrangement = Arrangement.spacedBy(density.itemGap),
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val tabletLayout = maxWidth >= 600.dp
+        LazyColumn(
+            modifier = if (tabletLayout) {
+                Modifier.align(Alignment.TopCenter).widthIn(max = 1_000.dp).fillMaxSize()
+            } else Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = if (tabletLayout) 24.dp else density.screenPadding,
+                end = if (tabletLayout) 24.dp else density.screenPadding,
+                top = density.cardMargin + LocalAtlasFloatingTopBarPadding.current,
+                bottom = 28.dp + LocalAtlasFloatingDockPadding.current,
+            ),
+            verticalArrangement = Arrangement.spacedBy(density.itemGap),
+        ) {
             // Role-Based Info Box Banner + Send Role Notification CTA
-            if (!systemNotificationsEnabled) {
+            if (shouldShowNotificationEnablePrompt(systemNotificationsEnabled, enablePromptDismissed)) {
                 item {
                     AtlasCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,12 +160,16 @@ fun NotificationsScreen(
                         AtlasButton(
                             text = atlasText("Activer les notifications dans Paramètres", "Enable notifications in Settings", "تفعيل الإشعارات في الإعدادات"),
                             onClick = {
+                                enablePromptDismissed = true
                                 runCatching {
                                     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                     context.startActivity(intent)
+                                }.onFailure {
+                                    enablePromptDismissed = false
+                                    onToast(notificationSettingsErrorMessage)
                                 }
                             },
                             icon = Icons.Outlined.NotificationsActive,
@@ -288,6 +324,7 @@ fun NotificationsScreen(
                 }
             }
         }
+    }
 
     val productActionId = productActionToCreateId
     LaunchedEffect(productActionId, state.loadingProductActionId, state.productActionDetails) {

@@ -27,6 +27,46 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLException
 
+internal fun decodeJsonString(value: String): String {
+    val decoded = StringBuilder(value.length)
+    var index = 0
+    while (index < value.length) {
+        val current = value[index]
+        if (current != '\\' || index + 1 >= value.length) {
+            decoded.append(current)
+            index++
+            continue
+        }
+        val escaped = value[index + 1]
+        when (escaped) {
+            '\"' -> decoded.append('\"')
+            '\\' -> decoded.append('\\')
+            '/' -> decoded.append('/')
+            'b' -> decoded.append('\b')
+            'f' -> decoded.append('\u000C')
+            'n' -> decoded.append('\n')
+            'r' -> decoded.append('\r')
+            't' -> decoded.append('\t')
+            'u' -> {
+                val hexStart = index + 2
+                val hexEnd = hexStart + 4
+                val codeUnit = if (hexEnd <= value.length) {
+                    value.substring(hexStart, hexEnd).toIntOrNull(16)
+                } else null
+                if (codeUnit != null) {
+                    decoded.append(codeUnit.toChar())
+                    index = hexEnd
+                    continue
+                }
+                decoded.append('\\').append(escaped)
+            }
+            else -> decoded.append('\\').append(escaped)
+        }
+        index += 2
+    }
+    return decoded.toString()
+}
+
 internal fun Request.Builder.addAtlasAppVersionHeaders(): Request.Builder =
     header("X-Atlas-App-Version-Code", AppDetails.VERSION_CODE.toString())
         .header("X-Atlas-App-Version-Name", AppDetails.VERSION_NAME)
@@ -298,7 +338,7 @@ class AtlasHeaderInterceptor(
         val explicitAuthorization = incomingRequest.header("Authorization")
         val request = incomingRequest.newBuilder()
             .header("Accept", "application/json")
-            .header("X-Atlas-Client", "android")
+            .header("X-Atlas-Client", incomingRequest.header("X-Atlas-Client") ?: "android")
             .addAtlasAppVersionHeaders()
             .header("X-Device-Fingerprint", deviceIdentity.fingerprintForRequest())
             .header("User-Agent", deviceIdentity.userAgent)
@@ -355,14 +395,28 @@ class SessionGuardInterceptor(
                 code == "SESSION_EXPIRED" ||
                 errorBody.contains("révoqué", ignoreCase = true) ||
                 errorBody.contains("revoked", ignoreCase = true)
-            val expired = response.code == 401 && (code == null || code !in USER_MISTAKE_CODES)
+            val demoBearer = request.header("Authorization").orEmpty().startsWith("Bearer atlasdemo.")
+            val expired = if (demoBearer) {
+                response.code == 401 && code == "DEMO_EXPIRED"
+            } else {
+                response.code == 401 && (code == null || code !in USER_MISTAKE_CODES)
+            }
             if (expired || (response.code == 403 && revoked)) {
                 ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
                     tag = "AUTH",
                     message = "Session guard received HTTP ${response.code} for ${diagnosticPath(request.url.encodedPath)}; code=${code ?: "missing"}; ending the authenticated session",
                     level = "WARN",
                 )
-                sessionEvents.notifyExpired(request.header("Authorization").orEmpty())
+                val serverMessage = ERROR_MESSAGE_REGEX.find(errorBody)?.groupValues?.getOrNull(1)
+                    ?.let(::decodeJsonString)
+                    ?.takeIf(String::isNotBlank)
+                sessionEvents.notifyExpired(
+                    authorizationHeader = request.header("Authorization").orEmpty(),
+                    message = serverMessage ?: if (code == "DEMO_EXPIRED") {
+                        "Vos 20 minutes de démo sont terminées : la base fictive a été réinitialisée. Nouvel essai possible dans 24 h."
+                    } else "Session expirée — reconnectez-vous.",
+                    code = code,
+                )
             }
         }
         return response
@@ -371,6 +425,7 @@ class SessionGuardInterceptor(
     private companion object {
         const val MAX_PEEK = 4096L
         val CODE_REGEX = Regex("\"code\"\\s*:\\s*\"([A-Z0-9_]+)\"")
+        val ERROR_MESSAGE_REGEX = Regex("\"error\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\")
         val USER_MISTAKE_CODES = setOf(
             "BAD_PASSWORD",
             "PASSWORD_REQUIRED",

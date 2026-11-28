@@ -23,8 +23,8 @@ import ma.etherealmber.atlascommerce.data.OfflineCache
 import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
-import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMetaDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
 import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
 import ma.etherealmber.atlascommerce.data.model.AlertItemDto
@@ -46,6 +46,7 @@ import ma.etherealmber.atlascommerce.data.model.FinancePeriodDto
 import ma.etherealmber.atlascommerce.data.model.CreateProductRequest
 import ma.etherealmber.atlascommerce.data.model.CreatedInvoiceDto
 import ma.etherealmber.atlascommerce.data.model.DashboardDto
+import ma.etherealmber.atlascommerce.data.model.DailyMetricsDto
 import ma.etherealmber.atlascommerce.data.model.EmployeeDto
 import ma.etherealmber.atlascommerce.data.model.EmployeeUpdateRequest
 import ma.etherealmber.atlascommerce.data.model.EmployeeResignRequest
@@ -54,6 +55,8 @@ import ma.etherealmber.atlascommerce.data.model.ExpenseDeleteRequest
 import ma.etherealmber.atlascommerce.data.model.FinanceMonthlyDto
 import ma.etherealmber.atlascommerce.data.model.FinanceStatementDto
 import ma.etherealmber.atlascommerce.data.model.InvoiceDto
+import ma.etherealmber.atlascommerce.data.model.InventoryLocationDto
+import ma.etherealmber.atlascommerce.data.model.InventoryPlacementDto
 import ma.etherealmber.atlascommerce.data.model.PayrollPageDto
 import ma.etherealmber.atlascommerce.data.model.MobileActionDto
 import ma.etherealmber.atlascommerce.data.model.MobileActionMetaDto
@@ -92,8 +95,45 @@ class CommerceRepository @Inject constructor(
     private val moshi: Moshi,
 ) {
 
-    suspend fun dashboard(): ApiResult<DashboardDto> =
-        runner.envelope { apiProvider.api().dashboard() }
+    private data class TimedValue<T>(val savedAt: Long, val value: T)
+    private val dashboardCache = java.util.concurrent.ConcurrentHashMap<String, TimedValue<DashboardDto>>()
+    private val dailyMetricsCache = java.util.concurrent.ConcurrentHashMap<String, TimedValue<DailyMetricsDto>>()
+    private val financeMonthlyCache = java.util.concurrent.ConcurrentHashMap<String, TimedValue<FinanceMonthlyDto>>()
+    private val homeCacheTtlMillis = 60_000L
+
+    suspend fun dashboard(cacheKey: String? = null, forceRefresh: Boolean = false): ApiResult<DashboardDto> {
+        val key = cacheKey?.let { "dashboard:$it" }
+        if (!forceRefresh && key != null) dashboardCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt < homeCacheTtlMillis }?.let {
+            return ApiResult.Success(it.value)
+        }
+        val result = runner.envelope { apiProvider.api().dashboard() }
+        if (result is ApiResult.Success && key != null) dashboardCache[key] = TimedValue(System.currentTimeMillis(), result.data)
+        return result
+    }
+
+    suspend fun dailyMetrics(cacheKey: String? = null, forceRefresh: Boolean = false): ApiResult<DailyMetricsDto> {
+        val key = cacheKey?.let { "daily-metrics:$it" }
+        if (!forceRefresh && key != null) dailyMetricsCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt < homeCacheTtlMillis }?.let {
+            return ApiResult.Success(it.value)
+        }
+        val result = runner.envelope { apiProvider.api().dailyMetrics() }
+        if (result is ApiResult.Success && key != null) dailyMetricsCache[key] = TimedValue(System.currentTimeMillis(), result.data)
+        return result
+    }
+
+    suspend fun financeMonthly(
+        period: String? = null,
+        cacheKey: String? = null,
+        forceRefresh: Boolean = false,
+    ): ApiResult<FinanceMonthlyDto> {
+        val key = cacheKey?.let { "finance:$it:${period ?: "current"}" }
+        if (!forceRefresh && key != null) financeMonthlyCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt < homeCacheTtlMillis }?.let {
+            return ApiResult.Success(it.value)
+        }
+        val result = runner.envelope { apiProvider.api().financeMonthly(period) }
+        if (result is ApiResult.Success && key != null) financeMonthlyCache[key] = TimedValue(System.currentTimeMillis(), result.data)
+        return result
+    }
 
     /** Fetches only the authenticated user's work page. This endpoint is not cached offline. */
     suspend fun mobileWorkStatus(
@@ -115,14 +155,17 @@ class CommerceRepository @Inject constructor(
     suspend fun productUnits(): ApiResult<List<ProductUnitDto>> =
         runner.envelope { apiProvider.api().productUnits() }
 
+    suspend fun inventoryLocations(): ApiResult<List<InventoryLocationDto>> =
+        runner.envelope { apiProvider.api().inventoryLocations() }
+
+    suspend fun inventoryPlacements(productId: Long): ApiResult<InventoryPlacementDto> =
+        runner.envelope { apiProvider.api().inventoryPlacements(productId) }
+
     suspend fun clients(): ApiResult<List<ClientDto>> =
         runner.envelope { apiProvider.api().clients() }
 
     suspend fun invoices(kind: String = "all", clientId: Long? = null): ApiResult<List<InvoiceDto>> =
         runner.envelope { apiProvider.api().invoices(kind, clientId) }
-
-    suspend fun financeMonthly(period: String? = null): ApiResult<FinanceMonthlyDto> =
-        runner.envelope { apiProvider.api().financeMonthly(period) }
 
     suspend fun financePeriod(period: String): ApiResult<FinancePeriodDto> =
         runner.envelope { apiProvider.api().financePeriod(period) }
@@ -621,7 +664,6 @@ class CommerceRepository @Inject constructor(
 
     suspend fun getAgentWriteReceipt(id: String, operationId: String): ApiResult<AgentThreadWriteAckDto> =
         runner.envelope { apiProvider.api().getAgentWriteReceipt(id, operationId) }
-
 
     suspend fun deleteAgentThread(id: String): ApiResult<Unit> {
         val res = runner.status { apiProvider.api().deleteAgentThread(id) }

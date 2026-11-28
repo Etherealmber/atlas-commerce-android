@@ -18,14 +18,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,10 +71,15 @@ import ma.etherealmber.atlascommerce.core.security.DeviceUnlockSetupPrompt
 import ma.etherealmber.atlascommerce.core.update.UpdateInfo
 import ma.etherealmber.atlascommerce.core.update.UpdateState
 import ma.etherealmber.atlascommerce.ui.components.AppUpdateBanner
-import ma.etherealmber.atlascommerce.ui.components.AtlasBootSplashScreen
+import ma.etherealmber.atlascommerce.ui.components.AtlasSplash
 import ma.etherealmber.atlascommerce.ui.components.AtlasPageTransition
+import ma.etherealmber.atlascommerce.ui.components.TabletNavigationLayout
 import ma.etherealmber.atlascommerce.ui.components.AtlasWelcomeOnboardingScreen
+import ma.etherealmber.atlascommerce.ui.components.AtlasMobileWelcomeScreen
+import ma.etherealmber.atlascommerce.ui.components.AtlasMobileTourOverlay
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
+import ma.etherealmber.atlascommerce.ui.components.rememberSystemAnimatorEnabled
+import ma.etherealmber.atlascommerce.ui.components.LocalSystemAnimatorEnabled
 import ma.etherealmber.atlascommerce.ui.components.MandatoryUpdateScreen
 import ma.etherealmber.atlascommerce.ui.components.UpdateMiniProgressBall
 import ma.etherealmber.atlascommerce.ui.i18n.LocalAtlasLanguage
@@ -91,6 +100,8 @@ import ma.etherealmber.atlascommerce.ui.shell.MainShell
 import ma.etherealmber.atlascommerce.ui.shell.MainTab
 import ma.etherealmber.atlascommerce.ui.theme.AtlasTheme
 import ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme
+import ma.etherealmber.atlascommerce.ui.theme.LocalAtlasThemeMode
+import ma.etherealmber.atlascommerce.ui.theme.LocalSetAtlasThemeMode
 import ma.etherealmber.atlascommerce.ui.util.findActivity
 
 private object Overlay {
@@ -103,13 +114,24 @@ private object Overlay {
     const val DEVELOPER = "developer"
 }
 
+private fun mobileTourDestination(step: Int): String = when (step.coerceIn(0, 5)) {
+    1 -> MainTab.PRODUCTS.name
+    2 -> MainTab.SCAN.name
+    3 -> MainTab.NOTIFICATIONS.name
+    4 -> MainTab.AGENT.name
+    5 -> MainTab.PROFILE.name
+    else -> MainTab.HOME.name
+}
+
 private enum class RootStage(val rank: Int) {
     SPLASH(0),
-    SERVER_SETUP(1),
-    ONBOARDING(2),
-    MANDATORY_UPDATE(3),
-    LOGIN(4),
-    SHELL(5),
+    RESTORE_SESSION(1),
+    SERVER_SETUP(2),
+    ONBOARDING(3),
+    MANDATORY_UPDATE(4),
+    LOGIN(5),
+    MOBILE_WELCOME(6),
+    SHELL(7),
 }
 
 /**
@@ -143,6 +165,7 @@ fun AtlasRoot(
     val updateServer by viewModel.server.collectAsStateWithLifecycle()
     val appearanceLoaded by viewModel.appearanceLoaded.collectAsStateWithLifecycle()
     val animationsEnabled by viewModel.animationsEnabled.collectAsStateWithLifecycle()
+    val systemAnimatorEnabled = rememberSystemAnimatorEnabled()
     var appearanceTimedOut by remember { mutableStateOf(false) }
 
     LaunchedEffect(appearanceLoaded) {
@@ -176,11 +199,14 @@ fun AtlasRoot(
     }
 
     CompositionLocalProvider(
-        LocalAtlasAnimationsEnabled provides animationsEnabled,
+        LocalAtlasAnimationsEnabled provides (animationsEnabled && systemAnimatorEnabled),
+        LocalSystemAnimatorEnabled provides systemAnimatorEnabled,
         LocalAtlasLanguage provides appLanguage,
         LocalSetAtlasLanguage provides viewModel::setAppLanguage,
         LocalAtlasUsesSystemLanguage provides appLanguageFollowsSystem,
         LocalUseSystemAtlasLanguage provides viewModel::followSystemAppLanguage,
+        LocalAtlasThemeMode provides themeMode,
+        LocalSetAtlasThemeMode provides viewModel::setThemeMode,
     ) {
         CompositionLocalProvider(
             LocalConfiguration provides localizedConfiguration,
@@ -230,7 +256,7 @@ fun AtlasRoot(
                     )
                 }
                 if (!appearanceLoaded && !appearanceTimedOut) {
-                    AtlasBootSplashScreen(holdUntilReady = true)
+                    AtlasSplash(holdUntilReady = true)
                 } else {
                     AtlasGate(
                         deepLinkQrToken = deepLinkQrToken,
@@ -280,6 +306,9 @@ private fun AtlasGate(
     val server by viewModel.server.collectAsStateWithLifecycle()
     val serverLoaded by viewModel.serverLoaded.collectAsStateWithLifecycle()
     val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
+    val mobileWelcomeCompleted by viewModel.mobileWelcomeCompleted.collectAsStateWithLifecycle()
+    val mobileWelcomeStep by viewModel.mobileWelcomeStep.collectAsStateWithLifecycle()
+    val mobileOnboarding by viewModel.mobileOnboardingState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val densityMode by viewModel.densityMode.collectAsStateWithLifecycle()
@@ -486,22 +515,33 @@ private fun AtlasGate(
         else -> false
     }
 
-    val loadingBackend = !serverLoaded || session is SessionState.Loading
+    val loadingBackend = !serverLoaded
     val activeUser = (session as? SessionState.Active)?.user
+    val windowWidthDp = LocalConfiguration.current.screenWidthDp
     var savedShellTab by rememberSaveable(activeUser?.scopeIdentity) { mutableStateOf<String?>(null) }
     var savedLastBottomTab by rememberSaveable(activeUser?.scopeIdentity) { mutableStateOf<String?>(null) }
-    var sidebarCollapsed by rememberSaveable(activeUser?.scopeIdentity) { mutableStateOf(false) }
+    var sidebarCollapsed by rememberSaveable(activeUser?.scopeIdentity) {
+        mutableStateOf(windowWidthDp >= 600)
+    }
 
     val baseStage = when {
         !bootSplashFinished || loadingBackend -> RootStage.SPLASH
+        session is SessionState.Loading || session is SessionState.Restoring ||
+            session is SessionState.RestoreUnavailable -> RootStage.RESTORE_SESSION
         // Fresh installs select the backend before onboarding or login; a saved
         // selection is reused for every later sign-in unless the user switches it.
         server == null && session !is SessionState.Active -> RootStage.SERVER_SETUP
         mandatoryBlocking -> RootStage.MANDATORY_UPDATE
         !onboardingDone -> RootStage.ONBOARDING
         session is SessionState.SignedOut -> RootStage.LOGIN
+        activeUser != null && !mobileWelcomeCompleted -> RootStage.MOBILE_WELCOME
         activeUser != null -> RootStage.SHELL
         else -> RootStage.SPLASH
+    }
+    LaunchedEffect(baseStage, mobileOnboarding.status, mobileOnboarding.step) {
+        if (baseStage == RootStage.SHELL && mobileOnboarding.status == "pending") {
+            requestedTab = mobileTourDestination(mobileOnboarding.step)
+        }
     }
     val darkTheme = LocalAtlasDarkTheme.current
     val rootView = LocalView.current
@@ -529,10 +569,45 @@ private fun AtlasGate(
                 indexSelector = { it.rank },
             ) { currentStage ->
                 when (currentStage) {
-                    RootStage.SPLASH -> AtlasBootSplashScreen(
+                    RootStage.SPLASH -> AtlasSplash(
                         onFinished = { bootSplashFinished = true },
                         holdUntilReady = loadingBackend,
                     )
+
+                    RootStage.RESTORE_SESSION -> {
+                        val unavailable = session is SessionState.RestoreUnavailable
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                        ) {
+                            if (!unavailable) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(16.dp))
+                                Text(atlasText("Vérification de votre session…", "Verifying your session…", "جارٍ التحقق من جلستك…"))
+                            } else {
+                                Text(
+                                    text = atlasText("Session impossible à vérifier", "Couldn't verify your session", "تعذر التحقق من جلستك"),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Text(
+                                    atlasText(
+                                        "Votre session chiffrée est conservée. Vérifiez votre connexion internet, puis réessayez. Vous pouvez aussi continuer vers la connexion sans effacer cette session.",
+                                        "Your encrypted session is kept on this device. Check your internet connection and retry, or continue to sign in without clearing the saved session.",
+                                        "تم الاحتفاظ بجلستك المشفرة على هذا الجهاز. تحقق من اتصال الإنترنت ثم أعد المحاولة، أو تابع تسجيل الدخول دون حذف الجلسة المحفوظة.",
+                                    ),
+                                )
+                                Spacer(Modifier.height(24.dp))
+                                Button(onClick = viewModel::retrySavedSessionRestore) {
+                                    Text(atlasText("Réessayer", "Retry", "إعادة المحاولة"))
+                                }
+                                TextButton(onClick = viewModel::continueToSignInAfterRestoreFailure) {
+                                    Text(atlasText("Continuer vers la connexion", "Continue to sign in", "متابعة إلى تسجيل الدخول"))
+                                }
+                            }
+                        }
+                    }
 
                     RootStage.ONBOARDING -> AtlasWelcomeOnboardingScreen(
                         isLoggedIn = activeUser != null,
@@ -546,6 +621,17 @@ private fun AtlasGate(
                         onThemeSelected = viewModel::setThemeMode,
                         onApplySetup = viewModel::completeWelcomeSetup,
                         onComplete = { viewModel.completeOnboarding() },
+                    )
+
+                    RootStage.MOBILE_WELCOME -> AtlasMobileWelcomeScreen(
+                        themeMode = themeMode,
+                        onThemeSelected = viewModel::setThemeMode,
+                        firstName = activeUser?.displayName.orEmpty(),
+                        role = activeUser?.role.orEmpty(),
+                        initialStep = mobileWelcomeStep,
+                        onStepChanged = viewModel::saveMobileWelcomeStep,
+                        onComplete = { viewModel.completeMobileWelcome(withTour = false) },
+                        onCompleteWithTour = { viewModel.completeMobileWelcome(withTour = true) },
                     )
 
                     RootStage.SERVER_SETUP -> ServerSetupScreen()
@@ -611,7 +697,12 @@ private fun AtlasGate(
                                 user = activeUser,
                                 defaultStartTab = defaultStartTab,
                                 activeTabOverride = savedShellTab,
-                                onActiveTabChange = { savedShellTab = it },
+                                onActiveTabChange = { nextTab ->
+                                    if (overlay != null && savedShellTab != null && savedShellTab != nextTab) {
+                                        overlay = null
+                                    }
+                                    savedShellTab = nextTab
+                                },
                                 lastBottomTabOverride = savedLastBottomTab,
                                 onLastBottomTabChange = { savedLastBottomTab = it },
                                 sidebarCollapsed = sidebarCollapsed,
@@ -639,13 +730,31 @@ private fun AtlasGate(
                                     savedLastBottomTab = MainTab.HOME.name
                                     viewModel.signOut()
                                 },
+                                onMarkDemoIntroSeen = viewModel::markDemoIntroSeen,
+                                onLeaveDemo = {
+                                    overlay = null
+                                    savedShellTab = MainTab.HOME.name
+                                    savedLastBottomTab = MainTab.HOME.name
+                                    viewModel.leaveDemoSession()
+                                },
                                 onStartUpdateDownload = startSettingsDownloadWithNotificationPermission,
                             )
                         } else {
-                            AtlasBootSplashScreen(holdUntilReady = true)
+                            AtlasSplash(holdUntilReady = true)
                         }
                     }
                 }
+            }
+
+            if (baseStage == RootStage.SHELL && activeUser != null && mobileOnboarding.status == "pending" && overlay == null) {
+                AtlasMobileTourOverlay(
+                    currentStep = mobileOnboarding.step,
+                    onStep = viewModel::setMobileOnboardingStep,
+                    onFinish = {
+                        viewModel.finishMobileOnboarding()
+                        requestedTab = MainTab.HOME.name
+                    },
+                )
             }
 
             // Full-screen overlay host layered above MainShell so opening License, Security,
@@ -656,6 +765,12 @@ private fun AtlasGate(
                 lastOverlay = overlay
             }
             val visibleOverlay = overlay ?: lastOverlay
+            val overlaySidebarWidth = if (baseStage == RootStage.SHELL && activeUser != null) {
+                TabletNavigationLayout.sidebarWidthDp(
+                    windowWidthDp = LocalConfiguration.current.screenWidthDp,
+                    collapsed = sidebarCollapsed,
+                ).dp
+            } else 0.dp
             AnimatedVisibility(
                 visible = bootSplashFinished && onboardingDone && !loadingBackend && overlay != null,
                 enter = slideInHorizontally(initialOffsetX = { it / 6 }) + fadeIn(),
@@ -663,7 +778,7 @@ private fun AtlasGate(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(start = overlaySidebarWidth),
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     when (visibleOverlay) {
@@ -706,7 +821,8 @@ private fun AtlasGate(
 
             if (bootSplashFinished && onboardingDone && serverLoaded && !mandatoryBlocking) {
                 val agentIsForeground = baseStage == RootStage.SHELL && overlay == null && savedShellTab == MainTab.AGENT.name
-                if (!agentIsForeground && (baseStage != RootStage.SHELL || overlay != null) &&
+                val allowOptionalReleaseNotes = activeUser == null || (mobileWelcomeCompleted && mobileOnboarding.status != "pending")
+                if (allowOptionalReleaseNotes && !agentIsForeground && (baseStage != RootStage.SHELL || overlay != null) &&
                     !(baseStage == RootStage.SHELL && savedShellTab == MainTab.SETTINGS.name) &&
                     !(baseStage == RootStage.LOGIN && overlay == null)
                 ) {
@@ -719,7 +835,7 @@ private fun AtlasGate(
                             .padding(top = 12.dp, end = 14.dp),
                     )
                 }
-                if (!agentIsForeground && !(baseStage == RootStage.SHELL && savedShellTab == MainTab.SETTINGS.name)) AppUpdateBanner(
+                if (allowOptionalReleaseNotes && !agentIsForeground && !(baseStage == RootStage.SHELL && savedShellTab == MainTab.SETTINGS.name)) AppUpdateBanner(
                     state = updateState,
                     onDownload = startDownloadWithNotificationPermission,
                     onInstall = triggerInstall,

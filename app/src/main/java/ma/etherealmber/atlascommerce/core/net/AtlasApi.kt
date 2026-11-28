@@ -22,8 +22,13 @@ import ma.etherealmber.atlascommerce.data.model.CreatedInvoiceDto
 import ma.etherealmber.atlascommerce.data.model.CreateFinanceEntryRequest
 import ma.etherealmber.atlascommerce.data.model.FinanceEntryDto
 import ma.etherealmber.atlascommerce.data.model.DashboardDto
+import ma.etherealmber.atlascommerce.data.model.DailyMetricsDto
 import ma.etherealmber.atlascommerce.data.model.HealthDto
 import ma.etherealmber.atlascommerce.data.model.InvoiceDto
+import ma.etherealmber.atlascommerce.data.model.InventoryLocationDto
+import ma.etherealmber.atlascommerce.data.model.InventoryPlacementDto
+import ma.etherealmber.atlascommerce.data.model.InventoryOfflineOperationRequest
+import ma.etherealmber.atlascommerce.data.model.InventoryOfflineOperationResultDto
 import ma.etherealmber.atlascommerce.data.model.FinanceMonthlyDto
 import ma.etherealmber.atlascommerce.data.model.EmployeeDto
 import ma.etherealmber.atlascommerce.data.model.EmployeeUpdateRequest
@@ -34,6 +39,7 @@ import ma.etherealmber.atlascommerce.data.model.ProductDeleteRequest
 import ma.etherealmber.atlascommerce.data.model.FinancePeriodDto
 import ma.etherealmber.atlascommerce.data.model.FinanceStatementDto
 import ma.etherealmber.atlascommerce.data.model.PayrollPageDto
+import ma.etherealmber.atlascommerce.data.model.DemoConfigDto
 import ma.etherealmber.atlascommerce.data.model.LoginRequest
 import ma.etherealmber.atlascommerce.data.model.LoginResponse
 import ma.etherealmber.atlascommerce.data.model.MeDto
@@ -149,14 +155,20 @@ interface AtlasApi {
     suspend fun submitUserReport(@Body body: UserReportRequest): ApiEnvelope<UserReportReceiptDto>
 
     @PATCH("api/auth/me")
-    suspend fun updateMe(@Body body: ProfileUpdateRequest): ActionAckDto
+    suspend fun updateMe(@Body body: ProfileUpdateRequest): ApiEnvelope<MeDto>
 
     /** v0.7.5 — voluntary logout marks this device resumable for password-only return. */
     @POST("api/auth/logout")
     suspend fun logout(@Header("Authorization") authorization: String? = null): ActionAckDto
 
+    @GET("api/demo/config")
+    suspend fun demoConfig(): ApiEnvelope<DemoConfigDto>
+
     @POST("api/auth/login")
-    suspend fun login(@Body body: LoginRequest): LoginResponse
+    suspend fun login(
+        @Header("X-Atlas-Client") client: String,
+        @Body body: LoginRequest,
+    ): LoginResponse
 
     @POST("api/auth/verify-otp")
     suspend fun verifyOtp(@Body body: OtpRequest): LoginResponse
@@ -216,6 +228,9 @@ interface AtlasApi {
     @GET("api/dashboard")
     suspend fun dashboard(): ApiEnvelope<DashboardDto>
 
+    @GET("api/metrics/daily")
+    suspend fun dailyMetrics(): ApiEnvelope<DailyMetricsDto>
+
     @GET("api/settings")
     suspend fun settings(): ApiEnvelope<CompanySettingsDto>
 
@@ -255,6 +270,19 @@ interface AtlasApi {
         @Path("id") id: Long,
         @Body body: ProductImageUploadRequest,
     ): ApiEnvelope<ProductImageDto>
+
+    @GET("api/inventory/locations")
+    suspend fun inventoryLocations(): ApiEnvelope<List<InventoryLocationDto>>
+
+    @GET("api/inventory/products/{id}/placements")
+    suspend fun inventoryPlacements(@Path("id") productId: Long): ApiEnvelope<InventoryPlacementDto>
+
+    @POST("api/inventory/offline-operations")
+    suspend fun submitInventoryOfflineOperation(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("Authorization") authorization: String,
+        @Body body: InventoryOfflineOperationRequest,
+    ): Response<ApiEnvelope<InventoryOfflineOperationResultDto>>
 
     @POST("api/products/{id}/adjust-stock")
     suspend fun adjustStock(

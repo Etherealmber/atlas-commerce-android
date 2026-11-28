@@ -157,23 +157,28 @@ internal class FreshProcessStartup(
     private val purgeActiveState: () -> Unit,
     private val publishSignedOut: () -> Unit,
     private val releaseStartupGate: () -> Unit,
+    private val publishUnavailable: () -> Unit = {},
     private val onFailure: (Throwable) -> Unit = {},
 ) {
     suspend fun run(): FreshProcessSessionOutcome {
         var outcome = FreshProcessSessionOutcome.UNAVAILABLE
+        var restoreFinished = false
         try {
             outcome = restorePreviousSession()
+            restoreFinished = true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
+            restoreFinished = true
             runCatching { onFailure(error) }
             outcome = FreshProcessSessionOutcome.UNAVAILABLE
         } finally {
             withContext(NonCancellable) {
                 if (outcome == FreshProcessSessionOutcome.UNAVAILABLE) {
-                    // Keep the encrypted token and Loading state. Login would incorrectly
-                    // invite a fresh OTP when the only problem is temporary connectivity.
+                    // Preserve the encrypted token, but leave Loading after a bounded attempt
+                    // so the UI can offer retry or sign-in instead of holding the splash.
                     runCatching { purgeActiveState() }
+                    if (restoreFinished) runCatching { publishUnavailable() }
                     releaseStartupGate()
                 } else if (outcome != FreshProcessSessionOutcome.RESTORED) {
                     runCatching { clearStoredSession() }

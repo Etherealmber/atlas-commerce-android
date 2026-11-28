@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -604,38 +603,51 @@ fun BalanceScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        MonthSelector(selectedPeriod = state.selectedPeriod, onSelect = viewModel::selectPeriod)
-                        IconButton(onClick = refreshBalance, enabled = !state.refreshing) {
-                            if (state.refreshing) CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser les soldes"))
+                        MonthSelector(
+                            selectedPeriod = state.selectedPeriod,
+                            onSelect = viewModel::selectPeriod,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = refreshBalance,
+                            enabled = !state.refreshing,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            if (state.refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser les soldes"), modifier = Modifier.size(22.dp))
                         }
                     }
                 }
             }
             item(key = "balance-entry-actions") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
-                    EntryKind.entries.forEach { kind ->
-                        val open = {
-                            entryKind = kind
-                            showEntryDialog = true
-                        }
-                        if (kind == EntryKind.EXPENSE) {
-                            Button(onClick = open) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.width(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
-                            }
-                        } else {
-                            FilledTonalButton(onClick = open) {
-                                Icon(kind.icon, contentDescription = null, modifier = Modifier.width(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
+                    val actionRows = if (maxWidth >= 680.dp) {
+                        listOf(EntryKind.entries)
+                    } else {
+                        EntryKind.entries.chunked(2)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        actionRows.forEach { rowKinds ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                rowKinds.forEach { kind ->
+                                    EntryQuickButton(
+                                        kind = kind,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            entryKind = kind
+                                            showEntryDialog = true
+                                        },
+                                    )
+                                }
+                                if (rowKinds.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -902,32 +914,89 @@ fun BalanceScreen(
     }
 
 @Composable
-private fun MonthSelector(selectedPeriod: String?, onSelect: (String) -> Unit) {
+private fun MonthSelector(
+    selectedPeriod: String?,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val locale = atlasLocale()
     val now = remember { YearMonth.now() }
-    val periods = remember(now) { (0..23).map { now.minusMonths(it.toLong()) } }
-    var expanded by remember { mutableStateOf(false) }
+    // Keep the same rolling 24-month history, but make its year and month controls explicit.
+    // Deriving both menus from this list prevents future months or unsupported years being picked.
+    val availablePeriods = remember(now) { availableFinancePeriods(now) }
+    val availableYears = remember(availablePeriods) { availablePeriods.map { it.year }.distinct() }
     val current = selectedPeriod?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-    Box {
-        FilledTonalButton(onClick = { expanded = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(current?.let { monthLabel(it, locale) } ?: atlasText("Mois"), style = MaterialTheme.typography.labelLarge)
-            Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir un mois"))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            periods.forEach { month ->
-                DropdownMenuItem(
-                    text = { Text(monthLabel(month, locale)) },
-                    onClick = { expanded = false; onSelect(month.toString()) },
+        ?.takeIf { it in availablePeriods }
+        ?: availablePeriods.first()
+    val monthsInSelectedYear = availablePeriods.filter { it.year == current.year }
+    var monthMenuExpanded by remember { mutableStateOf(false) }
+    var yearMenuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            FilledTonalButton(
+                onClick = { monthMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    monthName(current, locale),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir un mois", "Choose month", "اختر الشهر"))
+            }
+            DropdownMenu(expanded = monthMenuExpanded, onDismissRequest = { monthMenuExpanded = false }) {
+                monthsInSelectedYear.forEach { month ->
+                    DropdownMenuItem(
+                        text = { Text(monthName(month, locale)) },
+                        onClick = { monthMenuExpanded = false; onSelect(month.toString()) },
+                    )
+                }
+            }
+        }
+        Box(Modifier.widthIn(min = 92.dp, max = 116.dp)) {
+            FilledTonalButton(
+                onClick = { yearMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    current.year.toString(),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir une année", "Choose year", "اختر السنة"))
+            }
+            DropdownMenu(expanded = yearMenuExpanded, onDismissRequest = { yearMenuExpanded = false }) {
+                availableYears.forEach { year ->
+                    DropdownMenuItem(
+                        text = { Text(year.toString()) },
+                        onClick = {
+                            yearMenuExpanded = false
+                            monthsInYearFor(availablePeriods, year).firstOrNull()?.let { onSelect(it.toString()) }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
-private fun monthLabel(month: YearMonth, locale: Locale): String {
+private fun monthName(month: YearMonth, locale: Locale): String {
     val name = month.month.getDisplayName(TextStyle.FULL, locale)
-    return "${name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }} ${month.year}"
+    return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }
+
+private fun monthsInYearFor(periods: List<YearMonth>, year: Int): List<YearMonth> =
+    periods.filter { it.year == year }
 
 @Composable
 private fun BalanceClosingCard(closing: Double, currency: String, modifier: Modifier = Modifier) {
@@ -1386,6 +1455,34 @@ private enum class EntryKind(
     INCOME("income", "Recette", "Recette", "Income", "إيراد", Icons.Outlined.CircleDollarSign, listOf("Vente divers", "Prestation de service", "Remboursement", "Subvention", "Intérêts", "Autre recette")),
     OWNER_CONTRIB("owner_contrib", "Apport propriétaire", "Apport", "Contribution", "مساهمة", Icons.Outlined.HandCoins, listOf("Apport en capital", "Apport en compte courant", "Autre apport")),
     OWNER_DRAW("owner_draw", "Prélèvement propriétaire", "Prélèvement", "Withdrawal", "سحب", Icons.Outlined.HandCoins, listOf("Prélèvement personnel", "Dividende", "Remboursement associé", "Autre prélèvement")),
+}
+
+@Composable
+private fun EntryQuickButton(
+    kind: EntryKind,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        Icon(
+            if (kind == EntryKind.EXPENSE) Icons.Outlined.Add else kind.icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    val padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    if (kind == EntryKind.EXPENSE) {
+        Button(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
+    } else {
+        FilledTonalButton(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
+    }
 }
 
 @Composable

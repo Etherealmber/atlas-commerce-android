@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -65,7 +67,7 @@ import ma.etherealmber.atlascommerce.core.Roles
 import ma.etherealmber.atlascommerce.core.session.SessionUser
 import ma.etherealmber.atlascommerce.core.update.UpdateState
 import ma.etherealmber.atlascommerce.ui.components.AtlasAvatar
-import ma.etherealmber.atlascommerce.ui.components.AtlasMark
+import ma.etherealmber.atlascommerce.ui.components.AtlasAnimatedBrand
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
 import ma.etherealmber.atlascommerce.ui.i18n.atlasRoleLabel
 import ma.etherealmber.atlascommerce.ui.i18n.atlasText
@@ -77,108 +79,40 @@ internal fun AtlasSidebarBrand(
     onToggleCollapse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val logoDescription = when {
-        !canCollapse -> atlasText("Logo Atlas Commerce", "Atlas Commerce logo", "شعار أطلس كوميرس")
-        expanded -> atlasText(
-            "Logo Atlas Commerce. Appuyez deux ou trois fois pour réduire le menu",
-            "Atlas Commerce logo. Double- or triple-tap to collapse navigation",
-            "شعار أطلس كوميرس. انقر مرتين أو ثلاث مرات لتصغير القائمة",
-        )
-        else -> atlasText(
-            "Logo Atlas Commerce. Appuyez deux ou trois fois pour développer le menu",
-            "Atlas Commerce logo. Double- or triple-tap to expand navigation",
-            "شعار أطلس كوميرس. انقر مرتين أو ثلاث مرات لتوسيع القائمة",
-        )
-    }
-    val toggleDescription = if (expanded) {
-        atlasText("Réduire la navigation", "Collapse navigation", "تصغير القائمة")
-    } else {
-        atlasText("Développer la navigation", "Expand navigation", "توسيع القائمة")
-    }
-    val brandModifier = if (canCollapse) {
-        Modifier
-            .atlasTapSequenceGestures(
-                onDoubleTap = onToggleCollapse,
-                onTripleTap = onToggleCollapse,
-            )
-            .semantics {
-                contentDescription = logoDescription
-                customActions = listOf(CustomAccessibilityAction(toggleDescription) {
-                    onToggleCollapse()
-                    true
-                })
-            }
-    } else {
-        Modifier.semantics { contentDescription = logoDescription }
-    }
-
-    val motionEnabled = LocalAtlasAnimationsEnabled.current
-    val logoPulse by rememberInfiniteTransition(label = "sidebar-brand-glow").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "sidebar-brand-glow-pulse",
-    )
-    val logoScale by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0.92f,
-        animationSpec = if (motionEnabled) spring(dampingRatio = 0.7f, stiffness = 420f) else tween(0),
-        label = "sidebar-brand-scale",
-    )
+    val dark = ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme.current
+    val textColor = MaterialTheme.colorScheme.onSurface
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 58.dp).let { rowModifier ->
-            if (motionEnabled) rowModifier.animateContentSize() else rowModifier
-        },
-        horizontalArrangement = Arrangement.Center,
+        modifier = modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(if (expanded) 54.dp else 44.dp)
-                .clip(CircleShape)
-                .background(
-                    MaterialTheme.colorScheme.primary.copy(
-                        alpha = when {
-                            !motionEnabled -> if (expanded) 0.10f else 0.03f
-                            expanded -> 0.06f + logoPulse * 0.10f
-                            else -> 0.025f + logoPulse * 0.035f
-                        },
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            AtlasMark(
-                modifier = brandModifier.graphicsLayer { scaleX = logoScale; scaleY = logoScale },
-                size = if (expanded) 42.dp else 32.dp,
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = if (motionEnabled) {
-                fadeIn(tween(180)) + slideInHorizontally(tween(210)) { -it / 5 }
-            } else {
-                EnterTransition.None
-            },
-            exit = if (motionEnabled) {
-                fadeOut(tween(100)) + slideOutHorizontally(tween(140)) { -it / 5 }
-            } else {
-                ExitTransition.None
-            },
-            label = "sidebar-brand-title",
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    "Atlas Commerce",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
+        if (expanded || !canCollapse) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                AtlasAnimatedBrand(
+                    modifier = if (expanded) Modifier.width(142.dp) else Modifier,
+                    height = if (expanded) 42.dp else 24.dp,
+                    tint = textColor,
+                    markOnly = !expanded,
+                    morphKey = expanded,
+                    contentDescription = "Atlas Commerce",
                 )
+            }
+        }
+        if (canCollapse) {
+            Surface(
+                onClick = onToggleCollapse,
+                modifier = Modifier.size(30.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = if (dark) Color(0xFF27272A) else Color(0xFFF4F4F5),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = atlasText(if (expanded) "Réduire la navigation" else "Développer la navigation", if (expanded) "Collapse navigation" else "Expand navigation", if (expanded) "طيّ التنقل" else "توسيع التنقل"),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f },
+                    )
+                }
             }
         }
     }
@@ -430,11 +364,14 @@ private fun SidebarNavigationItem(
     val motionEnabled = LocalAtlasAnimationsEnabled.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val dark = ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme.current
+    val selectedBackground = if (dark) Color(0xFFF4F4F5) else Color(0xFF0F172A)
+    val selectedForeground = if (dark) Color(0xFF0A0A0A) else Color.White
     val backgroundColor by animateColorAsState(
         targetValue = when {
-            isSelected -> MaterialTheme.colorScheme.primaryContainer
+            isSelected -> selectedBackground
             pressed -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-            else -> androidx.compose.ui.graphics.Color.Transparent
+            else -> Color.Transparent
         },
         animationSpec = tween(if (motionEnabled) 150 else 0),
         label = "sidebar-item-color-$label",
@@ -448,16 +385,16 @@ private fun SidebarNavigationItem(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 30.dp)
             .semantics { selected = isSelected }
             .graphicsLayer { scaleX = pressScale; scaleY = pressScale },
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(9.dp),
         color = backgroundColor,
         border = null,
         interactionSource = interactionSource,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = if (expanded) 14.dp else 0.dp, vertical = 11.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = if (expanded) 8.dp else 0.dp, vertical = 3.dp),
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -468,22 +405,15 @@ private fun SidebarNavigationItem(
                     }
                 },
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
-                    if (isSelected) {
-                        Surface(
-                            modifier = Modifier.size(30.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
-                        ) {}
-                    }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
                     if (leadingContent != null) {
                         leadingContent()
                     } else {
                         Icon(
                             imageVector = icon,
                             contentDescription = if (expanded) null else label,
-                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp),
+                            tint = if (isSelected) selectedForeground else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -493,8 +423,8 @@ private fun SidebarNavigationItem(
                 Text(
                     label,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) selectedForeground else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
