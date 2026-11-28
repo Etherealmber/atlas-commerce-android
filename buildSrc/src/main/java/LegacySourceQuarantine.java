@@ -24,7 +24,7 @@ public final class LegacySourceQuarantine {
      * or Windows {@code dubious ownership} exit 128).
      */
     public static final Set<String> EXPECTED_APP_SRC_FILES = Collections.unmodifiableSet(
-        new TreeSet<>(
+        new TreeSet<>(List.of(
             "androidTest/java/ma/etherealmber/atlascommerce/Android11StartupSmokeTest.kt",
             "androidTest/java/ma/etherealmber/atlascommerce/ui/components/AtlasAnimatedBrandTest.kt",
             "androidTest/java/ma/etherealmber/atlascommerce/ui/components/AtlasMobileWelcomeScreenTest.kt",
