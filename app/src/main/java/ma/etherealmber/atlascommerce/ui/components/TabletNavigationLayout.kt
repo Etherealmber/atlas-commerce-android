@@ -4,8 +4,8 @@ package ma.etherealmber.atlascommerce.ui.components
 internal object TabletNavigationLayout {
     const val RAIL_BREAKPOINT_DP = 600
     const val EXPANDED_BREAKPOINT_DP = 840
-    const val RAIL_WIDTH_DP = 62
-    const val EXPANDED_WIDTH_DP = 244
+    const val RAIL_WIDTH_DP = 76
+    const val EXPANDED_WIDTH_DP = 264
 
     fun sidebarWidthDp(windowWidthDp: Int, collapsed: Boolean): Int = when {
         windowWidthDp < RAIL_BREAKPOINT_DP -> 0

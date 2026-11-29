@@ -267,6 +267,23 @@ class FreshProcessStartupTest {
     }
 
     @Test
+    fun `stale retry does not clear or replace a newer active login`() = runBlocking {
+        val events = mutableListOf<String>()
+        val startup = FreshProcessStartup(
+            restorePreviousSession = { FreshProcessSessionOutcome.REJECTED },
+            clearStoredSession = { events += "clear" },
+            purgeActiveState = { events += "purge" },
+            publishSignedOut = { events += "signed-out" },
+            releaseStartupGate = { events += "gate" },
+            publishUnavailable = { events += "unavailable" },
+            shouldApplyOutcome = { false },
+        )
+
+        assertEquals(FreshProcessSessionOutcome.REJECTED, startup.run())
+        assertEquals(listOf("gate"), events)
+    }
+
+    @Test
     fun `cancellation still purges memory and releases startup gate`() = runBlocking {
         val cleanup = mutableListOf<String>()
         val startup = FreshProcessStartup(

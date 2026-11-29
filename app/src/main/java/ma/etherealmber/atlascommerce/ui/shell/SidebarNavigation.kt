@@ -80,22 +80,49 @@ internal fun AtlasSidebarBrand(
     modifier: Modifier = Modifier,
 ) {
     val dark = ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme.current
-    val textColor = MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier = modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (expanded || !canCollapse) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                AtlasAnimatedBrand(
-                    modifier = if (expanded) Modifier.width(142.dp) else Modifier,
-                    height = if (expanded) 42.dp else 24.dp,
-                    tint = textColor,
-                    markOnly = !expanded,
-                    morphKey = expanded,
-                    contentDescription = "Atlas Commerce",
-                )
+    val motionEnabled = LocalAtlasAnimationsEnabled.current
+    val description = if (expanded) "Atlas Commerce, collapse navigation" else "Atlas Commerce, expand navigation"
+    val rowModifier = if (canCollapse) {
+        modifier.atlasTapSequenceGestures(onDoubleTap = onToggleCollapse, onTripleTap = onToggleCollapse)
+            .semantics {
+                contentDescription = description
+                customActions = listOf(CustomAccessibilityAction(if (expanded) "Collapse navigation" else "Expand navigation") {
+                    onToggleCollapse()
+                    true
+                })
             }
+    } else modifier.semantics { contentDescription = "Atlas Commerce" }
+    val lockupAlpha by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = if (motionEnabled) tween(300) else tween(0),
+        label = "sidebar-lockup-alpha",
+    )
+    val markAlpha by animateFloatAsState(
+        targetValue = if (expanded) 0f else 1f,
+        animationSpec = if (motionEnabled) tween(220, delayMillis = 120) else tween(0),
+        label = "sidebar-mark-alpha",
+    )
+    Box(
+        modifier = rowModifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            AtlasAnimatedBrand(
+                modifier = Modifier.width(142.dp)
+                    .graphicsLayer { alpha = lockupAlpha },
+                height = 46.dp,
+                tint = MaterialTheme.colorScheme.onSurface,
+                morphKey = expanded,
+                contentDescription = "Atlas Commerce",
+            )
+            AtlasAnimatedBrand(
+                modifier = Modifier.graphicsLayer { alpha = markAlpha },
+                height = 30.dp,
+                tint = MaterialTheme.colorScheme.onSurface,
+                markOnly = true,
+                morphKey = expanded,
+                contentDescription = "Atlas Commerce",
+            )
         }
         if (canCollapse) {
             Surface(

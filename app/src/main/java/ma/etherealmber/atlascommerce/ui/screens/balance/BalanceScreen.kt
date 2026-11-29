@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -622,32 +623,27 @@ fun BalanceScreen(
                 }
             }
             item(key = "balance-entry-actions") {
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val actionRows = if (maxWidth >= 680.dp) {
-                        listOf(EntryKind.entries)
-                    } else {
-                        EntryKind.entries.chunked(2)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        actionRows.forEach { rowKinds ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                rowKinds.forEach { kind ->
-                                    EntryQuickButton(
-                                        kind = kind,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            entryKind = kind
-                                            showEntryDialog = true
-                                        },
-                                    )
-                                }
-                                if (rowKinds.size == 1) Spacer(Modifier.weight(1f))
+                    EntryKind.entries.forEach { kind ->
+                        val open = {
+                            entryKind = kind
+                            showEntryDialog = true
+                        }
+                        if (kind == EntryKind.EXPENSE) {
+                            Button(onClick = open) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.width(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
+                            }
+                        } else {
+                            FilledTonalButton(onClick = open) {
+                                Icon(kind.icon, contentDescription = null, modifier = Modifier.width(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
                             }
                         }
                     }
@@ -1455,34 +1451,6 @@ private enum class EntryKind(
     INCOME("income", "Recette", "Recette", "Income", "إيراد", Icons.Outlined.CircleDollarSign, listOf("Vente divers", "Prestation de service", "Remboursement", "Subvention", "Intérêts", "Autre recette")),
     OWNER_CONTRIB("owner_contrib", "Apport propriétaire", "Apport", "Contribution", "مساهمة", Icons.Outlined.HandCoins, listOf("Apport en capital", "Apport en compte courant", "Autre apport")),
     OWNER_DRAW("owner_draw", "Prélèvement propriétaire", "Prélèvement", "Withdrawal", "سحب", Icons.Outlined.HandCoins, listOf("Prélèvement personnel", "Dividende", "Remboursement associé", "Autre prélèvement")),
-}
-
-@Composable
-private fun EntryQuickButton(
-    kind: EntryKind,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-        Icon(
-            if (kind == EntryKind.EXPENSE) Icons.Outlined.Add else kind.icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    val padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-    if (kind == EntryKind.EXPENSE) {
-        Button(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
-    } else {
-        FilledTonalButton(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
-    }
 }
 
 @Composable

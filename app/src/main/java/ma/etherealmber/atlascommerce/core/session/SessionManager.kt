@@ -230,6 +230,7 @@ class SessionManager @Inject constructor(
     }
 
     private suspend fun restoreSavedSessionWithStartupGate(startedAt: Long = SystemClock.elapsedRealtime()) {
+        val sessionCipherAtStart = preferences.readSession()?.tokenCipher
         val outcome = FreshProcessStartup(
             restorePreviousSession = ::restoreSavedSession,
             clearStoredSession = preferences::clearSession,
@@ -237,6 +238,11 @@ class SessionManager @Inject constructor(
             publishSignedOut = { _state.value = SessionState.SignedOut },
             releaseStartupGate = { startupCleanup.complete(Unit) },
             publishUnavailable = { _state.value = SessionState.RestoreUnavailable },
+            outcomeMutex = sessionTransitionMutex,
+            shouldApplyOutcome = {
+                val latestCipher = preferences.readSession()?.tokenCipher
+                latestCipher == sessionCipherAtStart && _state.value !is SessionState.Active
+            },
             onFailure = { error ->
                 ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
                     tag = "AUTH",

@@ -197,6 +197,13 @@ fun ScanScreen(
         }
     }
 
+    LaunchedEffect(createProductRequest) {
+        if (createProductRequest > 0) {
+            showCreateDialog = true
+            onCreateProductRequestHandled()
+        }
+    }
+
     val startCameraExplicitly: () -> Unit = {
         val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED

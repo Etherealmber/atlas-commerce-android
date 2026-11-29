@@ -517,27 +517,8 @@ private fun HomeContent(
             item { AtlasOfflineBanner() }
         }
 
-        // Treasury is restricted to Owner/Admin; other roles get operational stock data only.
-        item(key = "dashboard_treasury_hero") {
-            AtlasEntrance(delayMillis = 0) {
-                if (canDisplayFinance) {
-                    BalanceHero(
-                        balance = dashboard.currentBalance,
-                        stockValue = dashboard.stockValue,
-                        receivable = dashboard.unpaidSales.total,
-                        currency = state.currency,
-                    )
-                } else {
-                    OperationsHero(
-                        productCount = dashboard.productCount,
-                        lowStockCount = dashboard.lowStockCount,
-                    )
-                }
-            }
-        }
-
         // Primary role-gated action bar
-        item(key = "dashboard_primary_actions") {
+        item {
             AtlasEntrance(delayMillis = 45) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (canSell) {
@@ -560,6 +541,25 @@ private fun HomeContent(
                         onClick = onOpenProducts,
                         modifier = Modifier.weight(1f),
                         icon = Icons.Outlined.Inventory2,
+                    )
+                }
+            }
+        }
+
+        // Treasury is restricted to Owner/Admin; other roles get operational stock data only.
+        item {
+            AtlasEntrance(delayMillis = 0) {
+                if (canDisplayFinance) {
+                    BalanceHero(
+                        balance = dashboard.currentBalance,
+                        stockValue = dashboard.stockValue,
+                        receivable = dashboard.unpaidSales.total,
+                        currency = state.currency,
+                    )
+                } else {
+                    OperationsHero(
+                        productCount = dashboard.productCount,
+                        lowStockCount = dashboard.lowStockCount,
                     )
                 }
             }
@@ -720,7 +720,7 @@ private fun HomeContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AtlasChip(text = atlasText("Alerte stock", "Low-stock alert", "تنبيه انخفاض المخزون"), tone = AtlasTone.WARNING, icon = Icons.Outlined.Warning)
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = onOpenProducts, modifier = Modifier.height(48.dp)) { Text(atlasText("Voir", "View", "عرض")) }
+                        TextButton(onClick = onOpenProductsAlerts, modifier = Modifier.height(48.dp)) { Text(atlasText("Voir", "View", "عرض")) }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -738,7 +738,7 @@ private fun HomeContent(
 
         item(key = "home_stock_health") {
             if (state.metricsLoading && state.dailyMetrics == null) HomeMetricsChartSkeleton(198.dp)
-            else StockHealthChart(state.dailyMetrics, onOpenProducts)
+            else StockHealthChart(state.dailyMetrics, onOpenProductsAlerts)
         }
 
         if (canViewInvoices) {

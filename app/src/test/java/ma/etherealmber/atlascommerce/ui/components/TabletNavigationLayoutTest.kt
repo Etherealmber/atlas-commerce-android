@@ -9,10 +9,10 @@ class TabletNavigationLayoutTest {
     @Test
     fun `sidebar width matches the shell breakpoints`() {
         assertEquals(0, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 599, collapsed = false))
-        assertEquals(62, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 600, collapsed = false))
-        assertEquals(62, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 839, collapsed = false))
-        assertEquals(244, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 840, collapsed = false))
-        assertEquals(62, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 1200, collapsed = true))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 600, collapsed = false))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 839, collapsed = false))
+        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 840, collapsed = false))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 1200, collapsed = true))
     }
 
     @Test

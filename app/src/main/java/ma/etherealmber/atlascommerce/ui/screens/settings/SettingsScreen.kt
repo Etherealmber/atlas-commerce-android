@@ -229,7 +229,7 @@ fun ProfileScreen(
     var showEditProfile by remember { mutableStateOf(false) }
     var draftDisplayName by remember(user.displayName) { mutableStateOf(user.displayName) }
     var draftEmail by remember(user.email) { mutableStateOf(user.email) }
-    var draftPhone by remember(user.email, user.phone) { mutableStateOf(user.phone) }
+    var draftPhone by remember(user.phone) { mutableStateOf(user.phone) }
     var draftJobTitle by remember(user.scopeIdentity) { mutableStateOf(user.jobTitle) }
     var draftWorkingHours by remember(user.scopeIdentity) { mutableStateOf(user.workingHours) }
     var draftTimezone by remember(user.scopeIdentity) { mutableStateOf(editableProfileTimeZone(user.timezone)) }
