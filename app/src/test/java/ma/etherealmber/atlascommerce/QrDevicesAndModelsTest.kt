@@ -14,6 +14,10 @@ import ma.etherealmber.atlascommerce.data.model.PayrollPageDto
 import ma.etherealmber.atlascommerce.data.model.PayrollRowDto
 import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableStringJsonAdapter
+import ma.etherealmber.atlascommerce.data.model.PutAgentThreadRequest
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
 import ma.etherealmber.atlascommerce.data.model.MobileActionDto
 import ma.etherealmber.atlascommerce.data.model.ProductCreationRequestDto
@@ -44,6 +48,7 @@ import java.nio.file.Files
 class QrDevicesAndModelsTest {
 
     private val moshi = Moshi.Builder()
+        .add(ExplicitNullableString::class.java, ExplicitNullableStringJsonAdapter())
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
@@ -339,6 +344,25 @@ class QrDevicesAndModelsTest {
             .fromJson("""{"title":"Ventes du jour","messages":[{"role":"user","text":"CA ?"},{"role":"assistant","text":"12 400 DH","ms":420}]}""")
         assertEquals("Ventes du jour", detail?.title)
         assertEquals(2, detail?.messages?.size)
+
+        val versionedDetail = moshi.adapter(AgentThreadDetailDto::class.java)
+            .fromJson("""{"title":"Versioned","messages":[],"meta":{"version":"etag:opaque/17"}}""")
+        assertEquals("etag:opaque/17", versionedDetail?.meta?.version)
+
+        val createBody = moshi.adapter(PutAgentThreadRequest::class.java).toJson(
+            PutAgentThreadRequest("New thread", listOf(AgentThreadMessageDto("user", "Hello")), ExplicitNullableString(null), "op-create-123"),
+        )
+        assertTrue("create-only writes must send explicit null expected_version", createBody.contains("\"expected_version\":null"))
+        val updateBody = moshi.adapter(PutAgentThreadRequest::class.java).toJson(
+            PutAgentThreadRequest("Existing thread", emptyList(), ExplicitNullableString("etag:opaque/17"), "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+        )
+        assertTrue(updateBody.contains("\"expected_version\":\"etag:opaque/17\""))
+        assertTrue("receipt-mode writes carry their exact operation id", updateBody.contains("\"operation_id\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\""))
+        val productionWriteBody = moshi.adapter(PutAgentThreadRequest::class.java).toJson(
+            PutAgentThreadRequest("Production", emptyList(), ExplicitNullableString("17")),
+        )
+        assertTrue(productionWriteBody.contains("\"expected_version\":\"17\""))
+        assertFalse("without the advertised preview receipt mode, do not send operation_id", productionWriteBody.contains("operation_id"))
 
         // Never pre-populate stock.afmarbre.com in UI server presets
         assertTrue(ServerUrl.presets().none { it.url.contains("afmarbre", ignoreCase = true) })

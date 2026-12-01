@@ -21,7 +21,17 @@ fun <T> ApiResult<T>.failureOrNull(): ApiResult.Failure? = this as? ApiResult.Fa
 
 fun <T> ApiResult<T>.dataOr(fallback: T): T = successOrNull() ?: fallback
 
-/** Envelope returned by the Atlas worker: `{ success, data, error, code, message }`. */
+@JsonClass(generateAdapter = true)
+data class ApiMetaDto(
+    val version: String? = null,
+    @Json(name = "operation_id") val operationId: String? = null,
+    @Json(name = "current_version") val currentVersion: String? = null,
+    val replayed: Boolean? = null,
+    val empty: Boolean? = null,
+    val storage: String? = null,
+)
+
+/** Envelope returned by the Atlas Worker, including optional version/operation metadata. */
 @JsonClass(generateAdapter = true)
 data class ApiEnvelope<T>(
     val success: Boolean = false,
@@ -29,6 +39,7 @@ data class ApiEnvelope<T>(
     val error: String? = null,
     val code: String? = null,
     val message: String? = null,
+    val meta: ApiMetaDto? = null,
 )
 
 /** Shape shared by the auth endpoints (token is at the top level, not in `data`). */

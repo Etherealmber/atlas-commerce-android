@@ -39,6 +39,7 @@ import ma.etherealmber.atlascommerce.data.model.ProductDeleteRequest
 import ma.etherealmber.atlascommerce.data.model.FinancePeriodDto
 import ma.etherealmber.atlascommerce.data.model.FinanceStatementDto
 import ma.etherealmber.atlascommerce.data.model.PayrollPageDto
+import ma.etherealmber.atlascommerce.data.model.DemoConfigDto
 import ma.etherealmber.atlascommerce.data.model.LoginRequest
 import ma.etherealmber.atlascommerce.data.model.LoginResponse
 import ma.etherealmber.atlascommerce.data.model.MeDto
@@ -54,6 +55,7 @@ import ma.etherealmber.atlascommerce.data.model.ProductImageDto
 import ma.etherealmber.atlascommerce.data.model.ProductImageUploadRequest
 import ma.etherealmber.atlascommerce.data.model.ProductMovementDto
 import ma.etherealmber.atlascommerce.data.model.ProfileUpdateRequest
+import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
 import ma.etherealmber.atlascommerce.data.model.PutAgentThreadRequest
 import ma.etherealmber.atlascommerce.data.model.QrClaimRequest
 import ma.etherealmber.atlascommerce.data.model.QrCompleteDto
@@ -159,8 +161,14 @@ interface AtlasApi {
     @POST("api/auth/logout")
     suspend fun logout(@Header("Authorization") authorization: String? = null): ActionAckDto
 
+    @GET("api/demo/config")
+    suspend fun demoConfig(): ApiEnvelope<DemoConfigDto>
+
     @POST("api/auth/login")
-    suspend fun login(@Body body: LoginRequest): LoginResponse
+    suspend fun login(
+        @Header("X-Atlas-Client") client: String,
+        @Body body: LoginRequest,
+    ): LoginResponse
 
     @POST("api/auth/verify-otp")
     suspend fun verifyOtp(@Body body: OtpRequest): LoginResponse
@@ -361,11 +369,17 @@ interface AtlasApi {
     @GET("api/admin/agent/threads/{id}")
     suspend fun getAgentThread(@Path("id") id: String): ApiEnvelope<AgentThreadDetailDto>
 
+    @GET("api/admin/agent/threads/{id}/operations/{operationId}")
+    suspend fun getAgentWriteReceipt(
+        @Path("id") id: String,
+        @Path("operationId") operationId: String,
+    ): ApiEnvelope<AgentThreadWriteAckDto>
+
     @PUT("api/admin/agent/threads/{id}")
     suspend fun putAgentThread(
         @Path("id") id: String,
         @Body body: PutAgentThreadRequest,
-    ): ActionAckDto
+    ): ApiEnvelope<AgentThreadWriteAckDto>
 
     @DELETE("api/admin/agent/threads/{id}")
     suspend fun deleteAgentThread(@Path("id") id: String): ActionAckDto

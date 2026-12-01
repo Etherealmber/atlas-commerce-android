@@ -11,7 +11,7 @@ import javax.inject.Singleton
  * Cross-layer session signals: the HTTP layer cannot navigate, so it emits here
  * and the root composable reacts (snackbar + return to login).
  */
-data class SessionExpiredEvent(val authorizationHeader: String, val message: String)
+data class SessionExpiredEvent(val authorizationHeader: String, val message: String, val code: String? = null)
 
 @Singleton
 class SessionEvents @Inject constructor() {
@@ -31,8 +31,9 @@ class SessionEvents @Inject constructor() {
     fun notifyExpired(
         authorizationHeader: String,
         message: String = "Session expirée — reconnectez-vous.",
+        code: String? = null,
     ) {
-        _expired.tryEmit(SessionExpiredEvent(authorizationHeader, message))
+        _expired.tryEmit(SessionExpiredEvent(authorizationHeader, message, code))
     }
 
     fun notifyForbidden(message: String) {

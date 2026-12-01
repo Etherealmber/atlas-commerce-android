@@ -917,39 +917,82 @@ private fun MonthSelector(
 ) {
     val locale = atlasLocale()
     val now = remember { YearMonth.now() }
-    val periods = remember(now) { (0..23).map { now.minusMonths(it.toLong()) } }
-    var expanded by remember { mutableStateOf(false) }
+    // Keep the same rolling 24-month history, but make its year and month controls explicit.
+    // Deriving both menus from this list prevents future months or unsupported years being picked.
+    val availablePeriods = remember(now) { availableFinancePeriods(now) }
+    val availableYears = remember(availablePeriods) { availablePeriods.map { it.year }.distinct() }
     val current = selectedPeriod?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-    Box(modifier) {
-        FilledTonalButton(
-            onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            Text(
-                current?.let { monthLabel(it, locale) } ?: atlasText("Mois"),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir un mois"))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            periods.forEach { month ->
-                DropdownMenuItem(
-                    text = { Text(monthLabel(month, locale)) },
-                    onClick = { expanded = false; onSelect(month.toString()) },
+        ?.takeIf { it in availablePeriods }
+        ?: availablePeriods.first()
+    val monthsInSelectedYear = availablePeriods.filter { it.year == current.year }
+    var monthMenuExpanded by remember { mutableStateOf(false) }
+    var yearMenuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            FilledTonalButton(
+                onClick = { monthMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    monthName(current, locale),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir un mois", "Choose month", "اختر الشهر"))
+            }
+            DropdownMenu(expanded = monthMenuExpanded, onDismissRequest = { monthMenuExpanded = false }) {
+                monthsInSelectedYear.forEach { month ->
+                    DropdownMenuItem(
+                        text = { Text(monthName(month, locale)) },
+                        onClick = { monthMenuExpanded = false; onSelect(month.toString()) },
+                    )
+                }
+            }
+        }
+        Box(Modifier.widthIn(min = 92.dp, max = 116.dp)) {
+            FilledTonalButton(
+                onClick = { yearMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    current.year.toString(),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir une année", "Choose year", "اختر السنة"))
+            }
+            DropdownMenu(expanded = yearMenuExpanded, onDismissRequest = { yearMenuExpanded = false }) {
+                availableYears.forEach { year ->
+                    DropdownMenuItem(
+                        text = { Text(year.toString()) },
+                        onClick = {
+                            yearMenuExpanded = false
+                            monthsInYearFor(availablePeriods, year).firstOrNull()?.let { onSelect(it.toString()) }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
-private fun monthLabel(month: YearMonth, locale: Locale): String {
+private fun monthName(month: YearMonth, locale: Locale): String {
     val name = month.month.getDisplayName(TextStyle.FULL, locale)
-    return "${name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }} ${month.year}"
+    return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }
+
+private fun monthsInYearFor(periods: List<YearMonth>, year: Int): List<YearMonth> =
+    periods.filter { it.year == year }
 
 @Composable
 private fun BalanceClosingCard(closing: Double, currency: String, modifier: Modifier = Modifier) {

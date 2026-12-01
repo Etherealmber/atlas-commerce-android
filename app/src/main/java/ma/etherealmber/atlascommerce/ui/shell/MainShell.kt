@@ -124,6 +124,9 @@ import ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme
 import ma.etherealmber.atlascommerce.ui.components.AtlasPageTransition
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
 import ma.etherealmber.atlascommerce.ui.components.AtlasTopBar
+import ma.etherealmber.atlascommerce.ui.components.DemoSessionPresentation
+import ma.etherealmber.atlascommerce.ui.components.DemoTimerBarAction
+import ma.etherealmber.atlascommerce.ui.components.rememberDemoRemaining
 import ma.etherealmber.atlascommerce.ui.components.UpdateMiniProgressBall
 import ma.etherealmber.atlascommerce.ui.components.ShakeGestureEffect
 import ma.etherealmber.atlascommerce.ui.root.AppViewModel
@@ -231,6 +234,8 @@ fun MainShell(
     onOpenSnake: () -> Unit = {},
     onOpenDeveloperTools: () -> Unit = {},
     onSignOut: () -> Unit,
+    onMarkDemoIntroSeen: () -> Unit = {},
+    onLeaveDemo: () -> Unit = onSignOut,
     onStartUpdateDownload: () -> Unit = {},
     shellViewModel: ShellViewModel = hiltViewModel(),
     appViewModel: AppViewModel = hiltViewModel(),
@@ -278,8 +283,10 @@ fun MainShell(
     var showAvatarSurprise by rememberSaveable(user.scopeIdentity) { mutableStateOf(false) }
     var showAgentSurprise by rememberSaveable(user.scopeIdentity) { mutableStateOf(false) }
     var agentHistoryRequested by remember { mutableStateOf(false) }
-    var productAlertFilterRequest by remember { mutableStateOf(0) }
+    var demoInfoRequest by rememberSaveable(user.scopeIdentity) { mutableStateOf(0) }
+    val demoRemaining = rememberDemoRemaining(user)
     var scanCreateProductRequest by remember { mutableStateOf(0) }
+    var productAlertFilterRequest by remember { mutableStateOf(0) }
     val agentViewModel: AgentViewModel? = if (tab == MainTab.AGENT) hiltViewModel() else null
     val refreshAgentContext = rememberApiRefreshAction(
         key = "agent-context",
@@ -659,6 +666,15 @@ fun MainShell(
                                             is UpdateState.ReadyToInstall -> state.dismissedBanner && !state.info.mandatory
                                             else -> false
                                         }
+                                        if (user.isDemo) {
+                                            DemoTimerBarAction(
+                                                remaining = demoRemaining,
+                                                expanded = true,
+                                                tabletMode = useRail,
+                                                onInfo = { demoInfoRequest += 1 },
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
                                         if (isForeground && !useRail && tab != MainTab.AGENT && tab != MainTab.SCAN) {
                                             UpdateMiniProgressBall(
                                                 state = updateState,
@@ -842,7 +858,7 @@ fun MainShell(
                                     else -> false
                                 }
                                 val showCompactUpdate = isForeground && compactUpdateVisible && tab != MainTab.SCAN
-                                val showCompactAccessories = tab == MainTab.AGENT || showCompactUpdate
+                                val showCompactAccessories = tab == MainTab.AGENT || showCompactUpdate || user.isDemo
                                 Row(
                                     modifier = Modifier
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -879,8 +895,25 @@ fun MainShell(
                                     )
                                     if (showCompactAccessories) {
                                         Spacer(Modifier.width(4.dp))
-                                        Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterStart) {
-                                            if (showCompactUpdate) {
+                                        val trailingAccessoryWidth = if (user.isDemo && showCompactUpdate) 104.dp else if (user.isDemo) 60.dp else 38.dp
+                                        Box(Modifier.width(trailingAccessoryWidth), contentAlignment = Alignment.CenterStart) {
+                                            if (user.isDemo) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    DemoTimerBarAction(
+                                                        remaining = demoRemaining,
+                                                        expanded = false,
+                                                        tabletMode = false,
+                                                        onInfo = {},
+                                                    )
+                                                    if (showCompactUpdate) {
+                                                        UpdateMiniProgressBall(
+                                                            state = updateState,
+                                                            onClick = onShowUpdateProgress,
+                                                            forceVisible = true,
+                                                        )
+                                                    }
+                                                }
+                                            } else if (showCompactUpdate) {
                                                 UpdateMiniProgressBall(
                                                     state = updateState,
                                                     onClick = onShowUpdateProgress,
@@ -1192,6 +1225,16 @@ fun MainShell(
                 onSelect = switchTab,
             )
         }
+    }
+    if (user.isDemo) {
+        DemoSessionPresentation(
+            user = user,
+            remaining = demoRemaining,
+            infoRequest = demoInfoRequest,
+            onInfoHandled = { demoInfoRequest = 0 },
+            onMarkIntroSeen = appViewModel::markDemoIntroSeen,
+            onLeave = onSignOut,
+        )
     }
     if (showSidebarSignOutConfirmation) {
         AlertDialog(

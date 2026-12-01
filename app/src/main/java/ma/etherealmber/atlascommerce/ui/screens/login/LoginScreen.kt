@@ -12,6 +12,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
@@ -95,6 +97,7 @@ import ma.etherealmber.atlascommerce.core.AppDetails
 import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.update.UpdateState
 import ma.etherealmber.atlascommerce.core.persist.SavedAccountEntry
+import ma.etherealmber.atlascommerce.data.model.DemoConfigDto
 import ma.etherealmber.atlascommerce.ui.components.AtlasButton
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
 import ma.etherealmber.atlascommerce.ui.components.UpdateMiniProgressBall
@@ -371,6 +374,9 @@ private fun LoginScreenContent(
                         onChangeServer = onChangeServer,
                         onPasswordVisibilityChange = { passwordRevealed = it },
                         compact = compact,
+                        demoConfig = state.demoConfig,
+                        showDemoCard = selectedUnlockAccount == null,
+                        onFillDemo = viewModel::fillDemoCredentials,
                     )
                     TextButton(
                         onClick = { recoveryDialogOpen = true },
@@ -856,7 +862,13 @@ private fun CredentialsForm(
     onChangeServer: () -> Unit,
     onPasswordVisibilityChange: (Boolean) -> Unit,
     compact: Boolean,
+    demoConfig: DemoConfigDto?,
+    showDemoCard: Boolean,
+    onFillDemo: () -> Unit,
 ) {
+    val dark = LocalAtlasDarkTheme.current
+    val loginTextColor = if (dark) Color(0xFFE4E4E7) else Color(0xFF0A0A0A)
+    val loginFieldColor = if (dark) Color(0xFF202024) else Color.White
     Column(Modifier.fillMaxWidth()) {
         Text(
             text = if (showUsernameField) {
@@ -878,6 +890,37 @@ private fun CredentialsForm(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+        LoginInlineError(
+            state = state,
+            onDismiss = onDismissError,
+            onChangeServer = onChangeServer,
+            onRetrySignIn = onSubmit,
+        )
+        if (showDemoCard && state.step == LoginViewModel.Step.CREDENTIALS) {
+            if (demoConfig?.enabled == true) {
+                DemoAccessCard(config = demoConfig, dark = dark, onFill = onFillDemo)
+                Spacer(Modifier.height(10.dp))
+            } else if (state.demoConfigChecked) {
+                Text(
+                    text = if (state.demoConfigRequestFailed) {
+                        atlasText(
+                            "Impossible de vérifier le mode démo sur le serveur sélectionné. Vérifiez son adresse et sa connexion.",
+                            "Could not check demo access on the selected server. Check its address and connection.",
+                            "تعذر التحقق من الوضع التجريبي على الخادم المحدد. تحقق من عنوانه والاتصال.",
+                        )
+                    } else {
+                        atlasText(
+                            "Le mode démo n’est pas activé sur le serveur sélectionné.",
+                            "Demo access is not enabled on the selected server.",
+                            "الوضع التجريبي غير مفعّل على الخادم المحدد.",
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
         if (showUsernameField) {
             AtlasTextField(
                 value = state.username,
@@ -887,6 +930,8 @@ private fun CredentialsForm(
                 keyboardType = KeyboardType.Text,
                 imeAction = ImeAction.Next,
                 enabled = !state.loading,
+                inputTextColor = loginTextColor,
+                fieldContainerColor = loginFieldColor,
             )
             Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
         }
@@ -901,22 +946,142 @@ private fun CredentialsForm(
             enabled = !state.loading,
             onDone = onSubmit,
             onPasswordVisibilityChange = onPasswordVisibilityChange,
-        )
-        LoginInlineError(
-            state = state,
-            onDismiss = onDismissError,
-            onChangeServer = onChangeServer,
-            onRetrySignIn = onSubmit,
+            inputTextColor = loginTextColor,
+            fieldContainerColor = loginFieldColor,
         )
         Spacer(Modifier.height(if (compact) 8.dp else 12.dp))
-        AtlasButton(
-            text = atlasText("Se connecter", "Sign in", "تسجيل الدخول"),
+        LoginPrimaryButton(
             onClick = onSubmit,
-            modifier = Modifier.fillMaxWidth(),
             enabled = state.canSubmit,
             loading = state.loading,
+            dark = dark,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
+    }
+}
+
+@Composable
+private fun DemoAccessCard(config: DemoConfigDto, dark: Boolean, onFill: () -> Unit) {
+    val normalText = if (dark) Color(0xFFD4D4D8) else Color(0xFF3F3F46)
+    val accent = Color(0xFFF97316)
+    val highlighted = config.highlight || config.realPasswordConfigured == false
+    val background = if (highlighted) accent.copy(alpha = 0.10f) else {
+        (if (dark) Color(0xFFFAFAFA) else Color(0xFF0A0A0A)).copy(alpha = if (dark) 0.04f else 0.03f)
+    }
+    val borderColor = if (highlighted) accent.copy(alpha = 0.55f) else {
+        (if (dark) Color(0xFFFAFAFA) else Color(0xFF0A0A0A)).copy(alpha = if (dark) 0.22f else 0.18f)
+    }
+    val interactions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+            .then(if (highlighted) Modifier.border(1.dp, borderColor, RoundedCornerShape(12.dp)) else Modifier.drawBehind {
+                drawRoundRect(
+                    color = borderColor,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        1.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
+            })
+            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = atlasText("Essayer sans compte", "Try without an account", "جرّب دون حساب"),
+                color = normalText,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(atlasText("Identifiant", "Username", "اسم المستخدم"), color = normalText, style = MaterialTheme.typography.labelSmall)
+                DemoCredentialChip(config.username, normalText)
+                Text("·", color = normalText, style = MaterialTheme.typography.labelSmall)
+                Text(atlasText("mot de passe", "password", "كلمة المرور"), color = normalText, style = MaterialTheme.typography.labelSmall)
+                DemoCredentialChip(config.password, normalText)
+            }
+            Text(
+                text = atlasText(
+                    "${config.minutes} min de test toutes les ${config.windowHours} h, sur une base fictive réinitialisée ensuite.",
+                    "${config.minutes} min every ${config.windowHours} h on a fictitious database that resets afterward.",
+                    "${config.minutes} دقيقة كل ${config.windowHours} ساعة على قاعدة بيانات تجريبية تُعاد تهيئتها لاحقاً.",
+                ),
+                color = normalText,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (pressed) normalText.copy(alpha = 0.10f) else Color.Transparent)
+                .border(1.dp, normalText.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape)
+                .clickable(interactionSource = interactions, indication = null, onClick = onFill)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(atlasText("Remplir", "Fill", "املأ"), color = normalText, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun DemoCredentialChip(value: String, color: Color) {
+    Surface(color = color.copy(alpha = 0.09f), shape = RoundedCornerShape(5.dp)) {
+        Text(
+            text = value,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+            color = color,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+        )
+    }
+}
+
+@Composable
+private fun LoginPrimaryButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    loading: Boolean,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val normal = if (dark) Color(0xFFFAFAFA) else Color(0xFF0A0A0A)
+    val foreground = if (dark) Color(0xFF0A0A0A) else Color(0xFFFAFAFA)
+    val pressedContainer = if (dark) Color(0xFFD4D4D8) else Color(0xFF27272A)
+    val disabledContainer = (if (dark) Color(0xFFD4D4D8) else Color(0xFF3F3F46)).copy(alpha = if (dark) 0.60f else 0.70f)
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && enabled && !loading) 0.98f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(100),
+        label = "login-primary-press",
+    )
+    Button(
+        onClick = onClick,
+        enabled = enabled && !loading,
+        interactionSource = source,
+        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        shape = androidx.compose.foundation.shape.CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (pressed && enabled && !loading) pressedContainer else normal,
+            contentColor = foreground,
+            disabledContainerColor = if (loading) normal else disabledContainer,
+            disabledContentColor = foreground,
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        if (loading) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = foreground, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(atlasText("Se connecter", "Sign in", "تسجيل الدخول"), style = MaterialTheme.typography.labelLarge)
     }
 }
 

@@ -144,6 +144,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
@@ -603,10 +604,26 @@ fun AtlasTextField(
     onDone: (() -> Unit)? = null,
     clearFocusOnSend: Boolean = true,
     onPasswordVisibilityChange: ((Boolean) -> Unit)? = null,
+    inputTextColor: Color? = null,
+    fieldContainerColor: Color? = null,
 ) {
     var revealed by remember { mutableStateOf(false) }
     val currentOnPasswordVisibilityChange by rememberUpdatedState(onPasswordVisibilityChange)
     val focusManager = LocalFocusManager.current
+    val inputColors = inputTextColor?.let { textColor ->
+        val fill = fieldContainerColor ?: Color.Transparent
+        androidx.compose.material3.TextFieldDefaults.colors(
+            focusedTextColor = textColor,
+            unfocusedTextColor = textColor,
+            disabledTextColor = textColor,
+            focusedContainerColor = fill,
+            unfocusedContainerColor = fill,
+            disabledContainerColor = fill,
+            focusedPlaceholderColor = textColor.copy(alpha = 0.55f),
+            unfocusedPlaceholderColor = textColor.copy(alpha = 0.55f),
+            disabledPlaceholderColor = textColor.copy(alpha = 0.55f),
+        )
+    }
 
     DisposableEffect(isPassword) {
         onDispose {
@@ -617,7 +634,7 @@ fun AtlasTextField(
     val placeholderContent: (@Composable () -> Unit)? = if (placeholder == null) {
         null
     } else {
-        { Text(text = atlasText(placeholder)) }
+        { Text(text = atlasText(placeholder), color = inputTextColor?.copy(alpha = 0.55f) ?: MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     val supportingContent: (@Composable () -> Unit)? = if (supportingText == null) {
         null
@@ -654,6 +671,8 @@ fun AtlasTextField(
         leadingIcon = leadingContent,
         trailingIcon = trailingContent,
         supportingText = supportingContent,
+        colors = inputColors ?: androidx.compose.material3.TextFieldDefaults.colors(),
+        textStyle = androidx.compose.material3.LocalTextStyle.current.copy(color = inputTextColor ?: androidx.compose.material3.LocalTextStyle.current.color),
         visualTransformation = if (isPassword && !revealed) {
             PasswordVisualTransformation()
         } else {
@@ -1399,8 +1418,8 @@ sealed interface MarkdownBlock {
     data object Divider : MarkdownBlock
 
     enum class ColumnAlign { LEFT, CENTER, RIGHT }
-    data class ListItem(val text: String, val checked: Boolean? = null)
-    data class NumberedItem(val number: Int, val text: String)
+    data class ListItem(val text: String, val checked: Boolean? = null, val indent: Int = 0)
+    data class NumberedItem(val number: Int, val text: String, val indent: Int = 0)
 }
 
 object AtlasMarkdownParser {
@@ -1509,9 +1528,10 @@ object AtlasMarkdownParser {
                         else -> false
                     }
                     val itemText = StringBuilder(m.groupValues[2].trim())
+                    val itemIndent = leadingIndent(lines[i]).coerceAtMost(24) / 2
                     i++
                     while (i < lines.size &&
-                        lines[i].startsWith("  ") &&
+                        leadingIndent(lines[i]) >= 2 &&
                         !bulletRegex.matches(lines[i]) &&
                         !numberedRegex.matches(lines[i]) &&
                         lines[i].isNotBlank()
@@ -1519,7 +1539,7 @@ object AtlasMarkdownParser {
                         itemText.append(' ').append(lines[i].trim())
                         i++
                     }
-                    items += MarkdownBlock.ListItem(itemText.toString(), checked)
+                    items += MarkdownBlock.ListItem(itemText.toString(), checked, itemIndent)
                 }
                 blocks += MarkdownBlock.BulletList(items)
                 continue
@@ -1532,9 +1552,10 @@ object AtlasMarkdownParser {
                     val m = numberedRegex.matchEntire(lines[i]) ?: break
                     val num = m.groupValues[1].toIntOrNull() ?: (items.size + 1)
                     val itemText = StringBuilder(m.groupValues[2].trim())
+                    val itemIndent = leadingIndent(lines[i]).coerceAtMost(24) / 2
                     i++
                     while (i < lines.size &&
-                        lines[i].startsWith("  ") &&
+                        leadingIndent(lines[i]) >= 2 &&
                         !numberedRegex.matches(lines[i]) &&
                         !bulletRegex.matches(lines[i]) &&
                         lines[i].isNotBlank()
@@ -1542,7 +1563,7 @@ object AtlasMarkdownParser {
                         itemText.append(' ').append(lines[i].trim())
                         i++
                     }
-                    items += MarkdownBlock.NumberedItem(num, itemText.toString())
+                    items += MarkdownBlock.NumberedItem(num, itemText.toString(), itemIndent)
                 }
                 blocks += MarkdownBlock.NumberedList(items)
                 continue
@@ -1576,6 +1597,9 @@ object AtlasMarkdownParser {
 
         return blocks
     }
+
+    private fun leadingIndent(line: String): Int = line.takeWhile { it == ' ' || it == '\t' }
+        .sumOf { if (it == '\t') 4 else 1 }
 
     internal fun looksLikeTableRow(trimmed: String): Boolean {
         if (!trimmed.contains('|')) return false
@@ -1824,7 +1848,7 @@ fun AtlasMarkdown(
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             block.items.forEach { item ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().padding(start = (item.indent * 12).dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
                                     if (item.checked != null) {
@@ -1865,7 +1889,7 @@ fun AtlasMarkdown(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             block.items.forEach { item ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().padding(start = (item.indent * 12).dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
                                     Text(

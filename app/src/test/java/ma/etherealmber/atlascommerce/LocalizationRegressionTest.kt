@@ -106,6 +106,29 @@ class LocalizationRegressionTest {
     }
 
     @Test
+    fun agentHistoryUnavailableCopyIsLocalizedInEveryLanguage() {
+        val threadError = "L’historique Atlas Agent est temporairement indisponible (503). La conversation locale est conservée."
+        val listError = "L’historique Atlas Agent est temporairement indisponible (503). Les conversations locales sont conservées; réessayez."
+        assertEquals(threadError, atlasNotice(threadError, AppLanguage.FRENCH))
+        assertEquals(
+            "Atlas Agent history is temporarily unavailable (503). Your local conversation is preserved.",
+            atlasNotice(threadError, AppLanguage.ENGLISH),
+        )
+        assertEquals(
+            "سجل Atlas Agent غير متاح مؤقتاً (503). تم الاحتفاظ بالمحادثة المحلية.",
+            atlasNotice(threadError, AppLanguage.ARABIC),
+        )
+        assertEquals(
+            "Atlas Agent history is temporarily unavailable (503). Local conversations are preserved; try again.",
+            atlasNotice(listError, AppLanguage.ENGLISH),
+        )
+        assertEquals(
+            "سجل Atlas Agent غير متاح مؤقتاً (503). تم الاحتفاظ بالمحادثات المحلية؛ أعد المحاولة.",
+            atlasNotice(listError, AppLanguage.ARABIC),
+        )
+    }
+
+    @Test
     fun notificationCopyUsesSelectedLanguageWithoutTranslatingUserText() {
         assertEquals("المخزون", localizedNotificationRole("magasinier", AppLanguage.ARABIC))
         assertEquals("Secretary", localizedNotificationRole("secretaire", AppLanguage.ENGLISH))

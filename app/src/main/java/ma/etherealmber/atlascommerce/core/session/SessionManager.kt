@@ -4,6 +4,8 @@ import android.os.Build
 import android.os.SystemClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +26,7 @@ import ma.etherealmber.atlascommerce.core.net.ApiProvider
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.core.net.TokenHolder
 import ma.etherealmber.atlascommerce.core.persist.AtlasPreferences
+import ma.etherealmber.atlascommerce.core.persist.DemoSessionRecord
 import ma.etherealmber.atlascommerce.core.persist.DEVICE_UNLOCK_TOKEN_PREFIX
 import ma.etherealmber.atlascommerce.core.persist.SavedAccountEntry
 import ma.etherealmber.atlascommerce.core.security.CryptoStore
@@ -56,7 +59,12 @@ data class SessionUser(
     val workingHours: String = "",
     val timezone: String = "Africa/Casablanca",
     val profileUpdatedAt: String = "",
+    val demoStartedAtMillis: Long? = null,
+    val demoExpiresAtMillis: Long? = null,
+    val demoMinutes: Int? = null,
+    val demoState: String? = null,
 ) {
+    val isDemo: Boolean get() = demoExpiresAtMillis != null
     val isOwner: Boolean get() = role.equals("owner", ignoreCase = true)
 
     /** Unique isolation key across both server origin and account identity. */
@@ -87,7 +95,7 @@ sealed interface SessionState {
 }
 
 sealed interface LoginOutcome {
-    data object SignedIn : LoginOutcome
+    data class SignedIn(val isDemo: Boolean = false) : LoginOutcome
     data class OtpRequired(val message: String, val emailHint: String?) : LoginOutcome
 }
 
@@ -101,8 +109,12 @@ internal fun isProfileRefreshCurrent(
 
 private const val STARTUP_RETRY_INITIAL_DELAY_MS = 1_000L
 private const val STARTUP_MAX_RESUME_ATTEMPTS = 2
+private const val DEMO_EXPIRED_NOTICE =
+    "Vos 20 minutes de démo sont terminées : la base fictive a été réinitialisée. Nouvel essai possible dans 24 h."
 private const val LOGOUT_RESUME_UNCONFIRMED_NOTICE =
     "Déconnexion effectuée, mais le serveur n’a pas confirmé la reprise par mot de passe. Une vérification OTP peut être nécessaire."
+
+private enum class DemoRestoreResult { NONE, RESTORED, EXPIRED }
 
 /** The Worker remains the sole authority on whether this password attempt needs OTP. */
 internal fun loginOtpRequirement(response: LoginResponse): LoginOutcome.OtpRequired? =
@@ -140,6 +152,9 @@ class SessionManager @Inject constructor(
     private val startupCleanup = CompletableDeferred<Unit>()
     /** Serializes active-session state and encrypted persistence across refresh/login/logout. */
     private val sessionTransitionMutex = Mutex()
+    private var demoExpiryJob: Job? = null
+    private val _pendingLoginMessage = MutableStateFlow<String?>(null)
+    val pendingLoginMessage: StateFlow<String?> = _pendingLoginMessage.asStateFlow()
 
     private val _notices = MutableSharedFlow<String>(
         extraBufferCapacity = 8,
@@ -163,7 +178,7 @@ class SessionManager @Inject constructor(
         }
         scope.launch {
             state
-                .map { (it as? SessionState.Active)?.user?.scopeIdentity }
+                .map { (it as? SessionState.Active)?.user?.takeUnless(SessionUser::isDemo)?.scopeIdentity }
                 .distinctUntilChanged()
                 .collect { identity -> if (identity != null) pushTokens.onSessionActive() }
         }
@@ -172,18 +187,46 @@ class SessionManager @Inject constructor(
     /** Revalidate an encrypted same-device token at its original selected server on cold start. */
     private suspend fun initializeFreshSession() {
         try {
-            restoreSavedSessionWithStartupGate()
+            initializeFreshSessionImpl()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
-            startupCleanup.complete(Unit)
-            if (_state.value !is SessionState.Active) _state.value = SessionState.RestoreUnavailable
             ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
                 tag = "AUTH",
                 message = "Session startup failed (${error.javaClass.simpleName}); saved credentials were retained",
                 level = "WARN",
             )
+            if (_state.value !is SessionState.Active) _state.value = SessionState.RestoreUnavailable
+            startupCleanup.complete(Unit)
         }
+    }
+
+    private suspend fun initializeFreshSessionImpl() {
+        val startupGateStartedAt = SystemClock.elapsedRealtime()
+        when (restoreDemoSessionAtStartup()) {
+            DemoRestoreResult.RESTORED -> {
+                startupCleanup.complete(Unit)
+                ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
+                    tag = "AUTH",
+                    message = "Restored isolated demo session",
+                )
+                return
+            }
+            DemoRestoreResult.EXPIRED -> {
+                purgeInMemorySession()
+                _pendingLoginMessage.value = DEMO_EXPIRED_NOTICE
+                _state.value = SessionState.SignedOut
+                startupCleanup.complete(Unit)
+                ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
+                    tag = "AUTH",
+                    message = "Expired demo session cleared at startup",
+                    level = "WARN",
+                )
+                return
+            }
+            DemoRestoreResult.NONE -> Unit
+        }
+        restoreSavedSessionWithStartupGate(startupGateStartedAt)
     }
 
     private suspend fun restoreSavedSessionWithStartupGate(startedAt: Long = SystemClock.elapsedRealtime()) {
@@ -226,6 +269,45 @@ class SessionManager @Inject constructor(
         if (_state.value == SessionState.RestoreUnavailable) {
             _state.value = SessionState.SignedOut
         }
+    }
+
+    private suspend fun restoreDemoSessionAtStartup(): DemoRestoreResult {
+        serverConfig.loaded.filter { it }.first()
+        val record = preferences.readDemoSession() ?: return DemoRestoreResult.NONE
+        if (record.expiresAtMillis <= System.currentTimeMillis()) {
+            preferences.clearDemoSession()
+            return DemoRestoreResult.EXPIRED
+        }
+        val token = cryptoStore.decrypt(record.tokenCipher)?.takeIf { it.startsWith("atlasdemo.") }
+        if (token == null) {
+            preferences.clearDemoSession()
+            return DemoRestoreResult.NONE
+        }
+        if (ServerUrl.origin(serverConfig.normalizedSelection()) != ServerUrl.origin(record.serverUrl)) {
+            if (serverConfig.select(record.serverUrl, rememberServer = false).isFailure) {
+                preferences.clearDemoSession()
+                return DemoRestoreResult.NONE
+            }
+            apiProvider.invalidate()
+        }
+        tokenHolder.set(token)
+        preferences.bindActiveScope(record.serverUrl, record.username)
+        preferences.activateMobilePreferenceScope(record.serverUrl, record.username)
+        offlineCache.bindScope(record.serverUrl, record.username)
+        _state.value = SessionState.Active(
+            SessionUser(
+                username = record.username,
+                role = record.role,
+                displayName = record.displayName,
+                serverUrl = record.serverUrl,
+                demoStartedAtMillis = record.startedAtMillis,
+                demoExpiresAtMillis = record.expiresAtMillis,
+                demoMinutes = record.minutes,
+                demoState = record.state,
+            ),
+        )
+        scheduleDemoExpiry(record.expiresAtMillis)
+        return DemoRestoreResult.RESTORED
     }
 
     /**
@@ -407,6 +489,7 @@ class SessionManager @Inject constructor(
         username: String,
         password: String,
         rememberAccount: Boolean = true,
+        client: String = "android",
     ): ApiResult<LoginOutcome> {
         val normalizedUser = username.trim().lowercase(Locale.ROOT)
         if (normalizedUser.isBlank()) {
@@ -425,6 +508,7 @@ class SessionManager @Inject constructor(
                 username = normalizedUser,
                 password = password,
                 fingerprint = fingerprint,
+                client = client,
             )
         ) {
             is ApiResult.Failure -> result
@@ -668,6 +752,10 @@ class SessionManager @Inject constructor(
                 response.message ?: "Connexion incomplète — réessayez.",
             )
         }
+        if (token.startsWith("atlasdemo.")) {
+            activateDemoSession(response, fallbackUsername, token)
+            return ApiResult.Success(LoginOutcome.SignedIn(isDemo = true))
+        }
         val username = (response.username?.takeIf { it.isNotBlank() } ?: fallbackUsername).lowercase(Locale.ROOT)
         val role = response.role?.takeIf { it.isNotBlank() } ?: "user"
         val displayName = response.displayName?.takeIf { it.isNotBlank() } ?: username
@@ -699,7 +787,95 @@ class SessionManager @Inject constructor(
                 if (stillSameSession) runCatching { refreshProfile(rememberAccount = rememberAccount) }
             }
         }
-        return ApiResult.Success(LoginOutcome.SignedIn)
+        return ApiResult.Success(LoginOutcome.SignedIn())
+    }
+
+    private suspend fun activateDemoSession(
+        response: LoginResponse,
+        fallbackUsername: String,
+        token: String,
+    ) {
+        startupCleanup.await()
+        val now = System.currentTimeMillis()
+        val demo = response.demo
+        val minutes = demo?.minutes?.coerceIn(1, 180) ?: 20
+        val startedAt = demo?.startedAt?.takeIf { it > 0L } ?: now
+        val expiresAt = demo?.expiresAt?.takeIf { it > now } ?: (now + minutes * 60_000L)
+        val username = (response.username?.takeIf(String::isNotBlank) ?: fallbackUsername).lowercase(Locale.ROOT)
+        val serverUrl = serverConfig.baseUrl()
+        val user = SessionUser(
+            username = username,
+            role = response.role?.takeIf(String::isNotBlank) ?: "owner",
+            displayName = response.displayName?.takeIf(String::isNotBlank) ?: "Compte démo",
+            serverUrl = serverUrl,
+            demoStartedAtMillis = startedAt,
+            demoExpiresAtMillis = expiresAt,
+            demoMinutes = minutes,
+            demoState = demo?.state?.takeIf { it == "new" || it == "active" } ?: "new",
+        )
+        sessionTransitionMutex.withLock {
+            // Keep encrypted real-session preferences untouched; only swap the active in-memory slot.
+            purgeInMemorySession()
+            tokenHolder.set(token)
+            preferences.bindActiveScope(user.serverUrl, user.username)
+            preferences.activateMobilePreferenceScope(user.serverUrl, user.username)
+            offlineCache.bindScope(user.serverUrl, user.username)
+            preferences.writeDemoSession(
+                DemoSessionRecord(
+                    serverUrl = serverUrl,
+                    tokenCipher = cryptoStore.encrypt(token),
+                    username = user.username,
+                    role = user.role,
+                    displayName = user.displayName,
+                    startedAtMillis = startedAt,
+                    expiresAtMillis = expiresAt,
+                    minutes = minutes,
+                    windowHours = demo?.windowHours ?: 24,
+                    state = user.demoState ?: "new",
+                ),
+            )
+            _state.value = SessionState.Active(user)
+            scheduleDemoExpiry(expiresAt)
+        }
+    }
+
+    private fun scheduleDemoExpiry(expiresAtMillis: Long) {
+        demoExpiryJob?.cancel()
+        demoExpiryJob = scope.launch {
+            val remaining = (expiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+            delay(remaining)
+            if ((_state.value as? SessionState.Active)?.user?.isDemo == true) {
+                endDemoSession(DEMO_EXPIRED_NOTICE)
+            }
+        }
+    }
+
+    suspend fun markDemoIntroSeen() {
+        if ((_state.value as? SessionState.Active)?.user?.isDemo != true) return
+        preferences.markDemoSessionIntroSeen()
+        val user = (_state.value as? SessionState.Active)?.user ?: return
+        _state.value = SessionState.Active(user.copy(demoState = "active"))
+    }
+
+    suspend fun endDemoSession(message: String? = null) {
+        sessionTransitionMutex.withLock {
+            if ((_state.value as? SessionState.Active)?.user?.isDemo != true) return
+            demoExpiryJob?.cancel()
+            demoExpiryJob = null
+            preferences.clearDemoSession()
+            preferences.persistAndClearMobilePreferenceScope()
+            purgeInMemorySession()
+            // Expiry/quit always returns to Login. A separately persisted real session remains untouched.
+            if (!message.isNullOrBlank()) _pendingLoginMessage.value = message
+            _state.value = SessionState.SignedOut
+        }
+    }
+
+    fun consumePendingLoginMessage(): String? {
+        while (true) {
+            val current = _pendingLoginMessage.value ?: return null
+            if (_pendingLoginMessage.compareAndSet(current, null)) return current
+        }
     }
 
     private suspend fun activateIsolatedSession(
@@ -878,6 +1054,10 @@ class SessionManager @Inject constructor(
     }
 
     suspend fun signOut(reason: String? = null, notifyServer: Boolean = false) {
+        if ((_state.value as? SessionState.Active)?.user?.isDemo == true) {
+            endDemoSession(reason)
+            return
+        }
         var logoutNotice: String? = null
         sessionTransitionMutex.withLock {
             val tokenAtLogout = authToken

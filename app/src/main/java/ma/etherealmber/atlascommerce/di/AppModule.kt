@@ -2,6 +2,8 @@ package ma.etherealmber.atlascommerce.di
 
 import android.util.Log
 import com.squareup.moshi.Moshi
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableStringJsonAdapter
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Binds
 import dagger.Module
@@ -45,6 +47,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideMoshi(): Moshi = Moshi.Builder()
+        .add(ExplicitNullableString::class.java, ExplicitNullableStringJsonAdapter())
         .addLast(KotlinJsonAdapterFactory())
         .build()
 

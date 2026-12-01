@@ -1064,6 +1064,41 @@ private fun SectionTitle(title: String, subtitle: String? = null) {
 // ---------------------------------------------------------------------------
 
 @Composable
+private fun AboutStatsGrid() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().height(124.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AboutStatCard("Version active", "v0.9.3-beta", "Publiée le …", Modifier.weight(1f))
+            AboutStatCard("Modules métier", "12", "Stock · Ventes · Finance · Mobile", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().height(124.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AboutStatCard("Infrastructure", "Edge · D1 · R2", "Services sécurisés", Modifier.weight(1f))
+            AboutStatCard("Contributeurs", "Etherealmber", "Une communauté qui fait grandir Atlas.", Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun AboutStatCard(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(atlasText(title), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(5.dp))
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(3.dp))
+            Text(detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var showReportDialog by remember { mutableStateOf(false) }
@@ -1110,6 +1145,10 @@ fun AboutScreen(onBack: () -> Unit) {
                     AtlasChip(text = "MIT OR Apache-2.0", tone = AtlasTone.POSITIVE)
                 }
             }
+        }
+
+        AtlasEntrance(delayMillis = 35) {
+            AboutStatsGrid()
         }
 
         AtlasEntrance(delayMillis = 45) {

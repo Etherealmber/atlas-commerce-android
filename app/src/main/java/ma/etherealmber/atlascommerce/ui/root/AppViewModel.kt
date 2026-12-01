@@ -1021,6 +1021,7 @@ class AppViewModel @Inject constructor(
                 message = message,
                 page = page.take(200),
                 version = version.take(80),
+                platform = "android",
             ),
         )
         when (result) {
@@ -1087,6 +1088,14 @@ class AppViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch { sessionManager.signOut(notifyServer = true) }
+    }
+
+    fun markDemoIntroSeen() {
+        viewModelScope.launch { sessionManager.markDemoIntroSeen() }
+    }
+
+    fun leaveDemoSession() {
+        viewModelScope.launch { sessionManager.endDemoSession() }
     }
 }
 

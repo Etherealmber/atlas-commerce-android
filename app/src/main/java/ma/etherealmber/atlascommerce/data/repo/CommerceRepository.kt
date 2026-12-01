@@ -23,7 +23,10 @@ import ma.etherealmber.atlascommerce.data.OfflineCache
 import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadMetaDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
 import ma.etherealmber.atlascommerce.data.model.AlertItemDto
 import ma.etherealmber.atlascommerce.data.model.AssistApproveDto
 import ma.etherealmber.atlascommerce.data.model.AssistApproveRequest
@@ -77,6 +80,16 @@ import ma.etherealmber.atlascommerce.data.model.StockAdjustmentRequestDto
 import ma.etherealmber.atlascommerce.data.model.SubmitProductRequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal fun agentUnavailableMessage(code: String, workerMessage: String?): String {
+    val detail = workerMessage?.trim()?.takeIf(String::isNotBlank)
+    val lead = when (code) {
+        "no_key" -> "Atlas Agent n’est pas configuré sur le Worker."
+        "AGENT_STORAGE_UNAVAILABLE" -> "L’historique Atlas Agent est temporairement indisponible."
+        else -> "Le service Atlas Agent est temporairement indisponible (503)."
+    }
+    return listOfNotNull(lead, detail).joinToString(" ")
+}
 
 /** Outcome of submitting a product: Admins create immediately; all other roles notify Admin immediately. */
 sealed interface ProductSubmissionOutcome {
@@ -618,27 +631,49 @@ class CommerceRepository @Inject constructor(
         runner.envelope { apiProvider.api().listAgentThreads() }
 
     suspend fun getAgentThread(id: String): ApiResult<AgentThreadDetailDto> =
-        runner.envelope { apiProvider.api().getAgentThread(id) }
+        when (val result = runner.envelopeRaw { apiProvider.api().getAgentThread(id) }) {
+            is ApiResult.Failure -> result
+            is ApiResult.Success -> {
+                val envelope = result.data
+                val detail = envelope.data
+                if (detail == null) {
+                    ApiResult.Failure("THREAD_DETAIL_EMPTY", "The server returned no conversation detail.")
+                } else {
+                    ApiResult.Success(
+                        detail.copy(
+                            meta = AgentThreadMetaDto(
+                                version = detail.meta?.version ?: envelope.meta?.version,
+                                operationId = detail.meta?.operationId ?: envelope.meta?.operationId,
+                                currentVersion = detail.meta?.currentVersion ?: envelope.meta?.currentVersion,
+                                empty = detail.meta?.empty ?: envelope.meta?.empty,
+                                storage = detail.meta?.storage ?: envelope.meta?.storage,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
 
     suspend fun putAgentThread(
         id: String,
         title: String,
         messages: List<AgentThreadMessageDto>,
-    ): ApiResult<Unit> {
-        val res = runner.status {
-            apiProvider.api().putAgentThread(
-                id = id,
-                body = PutAgentThreadRequest(
-                    title = title.trim().ifBlank { "Discussion" }.take(48),
-                    messages = messages.takeLast(40),
-                ),
-            )
-        }
-        return when (res) {
-            is ApiResult.Failure -> res
-            is ApiResult.Success -> ApiResult.Success(Unit)
-        }
+        expectedVersion: String?,
+        operationId: String? = null,
+    ): ApiResult<AgentThreadWriteAckDto> = runner.envelope {
+        apiProvider.api().putAgentThread(
+            id = id,
+            body = PutAgentThreadRequest(
+                title = title.trim().ifBlank { "Discussion" }.take(48),
+                messages = messages,
+                expectedVersion = ExplicitNullableString(expectedVersion),
+                operationId = operationId,
+            ),
+        )
     }
+
+    suspend fun getAgentWriteReceipt(id: String, operationId: String): ApiResult<AgentThreadWriteAckDto> =
+        runner.envelope { apiProvider.api().getAgentWriteReceipt(id, operationId) }
 
     suspend fun deleteAgentThread(id: String): ApiResult<Unit> {
         val res = runner.status { apiProvider.api().deleteAgentThread(id) }
@@ -713,27 +748,19 @@ class CommerceRepository @Inject constructor(
         return withContext(Dispatchers.IO) {
             try {
                 val response = apiProvider.api().assistChatStream(responseLanguage.tag, request)
-                if (response.code() == 404) {
-                    // Compatibility fallback is only used before an SSE body has opened.
-                    response.errorBody()?.close()
-                    val fallback = assistChat(
-                        message = cleanQuestion,
-                        role = role,
-                        username = username,
-                        threadId = threadId,
-                        images = images,
-                        documents = documents,
-                        responseLanguage = responseLanguage,
-                    )
-                    if (fallback is ApiResult.Success) onToken(fallback.data.reply)
-                    return@withContext fallback
-                }
                 if (!response.isSuccessful) {
                     val raw = response.errorBody()?.use { it.string() }.orEmpty()
                     val payload = runCatching { moshi.adapter(ApiErrorPayload::class.java).fromJson(raw) }.getOrNull()
+                    val code = payload?.code ?: "HTTP_${response.code()}"
+                    val workerMessage = payload?.error ?: payload?.message
+                    val message = if (response.code() == 503) {
+                        agentUnavailableMessage(code, workerMessage)
+                    } else {
+                        workerMessage ?: "Atlas Agent indisponible (${response.code()})."
+                    }
                     return@withContext ApiResult.Failure(
-                        code = payload?.code ?: "HTTP_${response.code()}",
-                        message = payload?.error ?: payload?.message ?: "Atlas Agent indisponible (${response.code()}).",
+                        code = code,
+                        message = message,
                         httpStatus = response.code(),
                     )
                 }

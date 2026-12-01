@@ -697,7 +697,12 @@ private fun AtlasGate(
                                 user = activeUser,
                                 defaultStartTab = defaultStartTab,
                                 activeTabOverride = savedShellTab,
-                                onActiveTabChange = { savedShellTab = it },
+                                onActiveTabChange = { nextTab ->
+                                    if (overlay != null && savedShellTab != null && savedShellTab != nextTab) {
+                                        overlay = null
+                                    }
+                                    savedShellTab = nextTab
+                                },
                                 lastBottomTabOverride = savedLastBottomTab,
                                 onLastBottomTabChange = { savedLastBottomTab = it },
                                 sidebarCollapsed = sidebarCollapsed,
@@ -724,6 +729,13 @@ private fun AtlasGate(
                                     savedShellTab = MainTab.HOME.name
                                     savedLastBottomTab = MainTab.HOME.name
                                     viewModel.signOut()
+                                },
+                                onMarkDemoIntroSeen = viewModel::markDemoIntroSeen,
+                                onLeaveDemo = {
+                                    overlay = null
+                                    savedShellTab = MainTab.HOME.name
+                                    savedLastBottomTab = MainTab.HOME.name
+                                    viewModel.leaveDemoSession()
                                 },
                                 onStartUpdateDownload = startSettingsDownloadWithNotificationPermission,
                             )

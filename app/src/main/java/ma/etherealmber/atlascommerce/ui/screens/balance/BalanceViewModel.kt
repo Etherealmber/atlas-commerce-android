@@ -15,6 +15,7 @@ import ma.etherealmber.atlascommerce.core.Roles
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import java.io.File
 import java.security.MessageDigest
+import java.time.YearMonth
 import ma.etherealmber.atlascommerce.core.session.SessionManager
 import ma.etherealmber.atlascommerce.core.session.SessionState
 import ma.etherealmber.atlascommerce.data.model.CreateFinanceEntryRequest
@@ -85,6 +86,8 @@ class BalanceViewModel @Inject constructor(
 
     fun selectPeriod(period: String) {
         if (!period.matches(Regex("\\d{4}-(0[1-9]|1[0-2])"))) return
+        val requestedPeriod = runCatching { YearMonth.parse(period) }.getOrNull() ?: return
+        if (requestedPeriod !in availableFinancePeriods()) return
         if (_state.value.selectedPeriod == period && _state.value.finance?.period == period) return
         load(period, initial = true)
     }
@@ -267,3 +270,6 @@ class BalanceViewModel @Inject constructor(
         }
     }
 }
+
+internal fun availableFinancePeriods(anchor: YearMonth = YearMonth.now()): List<YearMonth> =
+    (0L..23L).map { monthsAgo -> anchor.minusMonths(monthsAgo) }

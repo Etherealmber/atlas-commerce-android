@@ -183,6 +183,19 @@ fun ScanScreen(
             showCreateDialog = true
         }
     }
+    LaunchedEffect(createProductRequest) {
+        if (createProductRequest > 0) {
+            showCreateDialog = true
+            onCreateProductRequestHandled()
+        }
+    }
+
+    LaunchedEffect(createProductRequest) {
+        if (createProductRequest > 0) {
+            showCreateDialog = true
+            onCreateProductRequestHandled()
+        }
+    }
 
     LaunchedEffect(createProductRequest) {
         if (createProductRequest > 0) {
