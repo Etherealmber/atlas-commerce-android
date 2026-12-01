@@ -238,6 +238,7 @@ class AgentViewModel @Inject constructor(
         val activeThreadTitle: String = "",
         val messages: List<ChatMessage> = emptyList(),
         val loadingThread: Boolean = false,
+        val retryableThreadId: String? = null,
         val loadingContext: Boolean = false,
         val threadConflict: Boolean = false,
         val threadDirty: Boolean = false,
@@ -248,6 +249,7 @@ class AgentViewModel @Inject constructor(
         val streamingReply: String = "",
         val streamingTools: List<AssistToolTraceDto> = emptyList(),
         val sending: Boolean = false,
+        val retryablePrompt: String? = null,
         val approvingId: String? = null,
         val error: String? = null,
         val updateConversationActive: Boolean = false,
@@ -259,6 +261,7 @@ class AgentViewModel @Inject constructor(
     private var pendingSensitivePrompt: String? = null
     private var pendingSensitiveAttachments: List<AgentAttachment> = emptyList()
     private var pendingSensitiveResponseLanguage: AppLanguage = AppLanguage.FRENCH
+    private var retryableResponseLanguage: AppLanguage = AppLanguage.FRENCH
     @Volatile private var activeSendRequestId: String? = null
     @Volatile private var activeThreadLoadId: String? = null
     private val acknowledgedThreadVersions = mutableMapOf<String, String>()
@@ -372,6 +375,8 @@ class AgentViewModel @Inject constructor(
                 sensitiveConfirmation = false,
                 error = null,
                 sending = false,
+                retryablePrompt = null,
+                retryableThreadId = null,
                 loadingThread = false,
             )
         }
@@ -380,7 +385,7 @@ class AgentViewModel @Inject constructor(
 
 
     fun selectThread(summary: AgentThreadSummaryDto, preserveLocalOnFailure: Boolean = false) {
-        if (_state.value.historyCapability?.supportsSupabaseHistory != true) return
+        if (_state.value.historyCapability?.supportsWorkerHistory != true) return
         if (summary.id.isBlank() || summary.id in _state.value.deletingThreadIds) return
         if (!preserveLocalOnFailure && _state.value.threadDirty) {
             _state.update { it.copy(error = "This conversation has unsaved changes. Keep it as a separate copy before switching.") }
@@ -402,7 +407,9 @@ class AgentViewModel @Inject constructor(
                 updateConversationActive = false,
                 updateCheckApprovalPending = false,
                 loadingThread = true,
+                retryableThreadId = null,
                 sending = false,
+                retryablePrompt = null,
                 attachments = emptyList(),
                 streamingReply = "",
                 streamingTools = emptyList(),
@@ -419,7 +426,7 @@ class AgentViewModel @Inject constructor(
             } catch (error: Exception) {
                 AtlasLogBuffer.log(
                     "AGENT",
-                    "Thread load failed: ${error.javaClass.simpleName}: ${AtlasLogBuffer.sanitize(error.message.orEmpty()).take(180)}",
+                    "Thread load failed: ${error.javaClass.simpleName}",
                     "ERROR",
                 )
                 ApiResult.Failure("THREAD_LOAD_FAILED", "Impossible de charger cette discussion. Vérifiez la connexion puis réessayez.")
@@ -427,18 +434,35 @@ class AgentViewModel @Inject constructor(
             if (activeThreadLoadId != loadId || _state.value.activeThreadId != summary.id) return@launch
             when (detail) {
                 is ApiResult.Failure -> {
+                    val message = if (detail.httpStatus == 503) {
+                        "L’historique Atlas Agent est temporairement indisponible (503). La conversation locale est conservée."
+                    } else detail.message
                     _state.update { current ->
                         if (activeThreadLoadId != loadId || current.activeThreadId != summary.id) current
-                        else current.copy(loadingThread = false, error = detail.message)
+                        else current.copy(
+                            loadingThread = false,
+                            retryableThreadId = summary.id.takeIf { detail.httpStatus == 503 },
+                            error = message,
+                        )
                     }
                 }
 
                 is ApiResult.Success -> {
                     val negotiatedStorage = _state.value.historyCapability?.storage
-                    if (detail.data.meta?.storage != negotiatedStorage) {
+                    val returnedStorage = detail.data.meta?.storage
+                    val storageMatches = when (negotiatedStorage?.lowercase()) {
+                        "r2" -> returnedStorage == null || returnedStorage.equals("r2", ignoreCase = true)
+                        else -> returnedStorage.equals(negotiatedStorage, ignoreCase = true)
+                    }
+                    if (!storageMatches) {
+                        val mismatchMessage = when (preferences.appLanguage.first()) {
+                            AppLanguage.FRENCH -> "Le stockage Worker de cette conversation ne correspond pas à la capacité annoncée. Aucune sauvegarde n’a été tentée."
+                            AppLanguage.ENGLISH -> "The Worker thread storage does not match the advertised capability. No save was attempted."
+                            AppLanguage.ARABIC -> "لا يتطابق تخزين المحادثة في العامل مع الإمكانية المعلنة. لم تتم محاولة الحفظ."
+                        }
                         _state.update { current ->
                             if (current.activeThreadId != summary.id) current
-                            else current.copy(loadingThread = false, error = "The server thread storage does not match the negotiated Agent history capability. No save was attempted.")
+                            else current.copy(loadingThread = false, retryableThreadId = null, error = mismatchMessage)
                         }
                         return@launch
                     }
@@ -467,6 +491,7 @@ class AgentViewModel @Inject constructor(
                         if (activeThreadLoadId != loadId || current.activeThreadId != summary.id) current
                         else current.copy(
                             loadingThread = false,
+                            retryableThreadId = null,
                             activeThreadTitle = detail.data.title?.takeIf { it.isNotBlank() } ?: summary.title,
                             messages = mapped,
                             threadConflict = false,
@@ -479,6 +504,15 @@ class AgentViewModel @Inject constructor(
         }
     }
 
+
+    fun retryFailedThreadLoad() {
+        val current = _state.value
+        val id = current.retryableThreadId ?: return
+        if (current.sending || current.loadingThread) return
+        val summary = current.threads.firstOrNull { it.id == id }
+            ?: AgentThreadSummaryDto(id = id, title = current.activeThreadTitle)
+        selectThread(summary, preserveLocalOnFailure = current.messages.isNotEmpty())
+    }
 
     fun reloadConflictedThread() {
         val current = _state.value
@@ -524,7 +558,7 @@ class AgentViewModel @Inject constructor(
     fun deleteThread(id: String) {
         val beforeDelete = _state.value
         if (id.isBlank() || id in beforeDelete.deletingThreadIds) return
-        if (beforeDelete.historyCapability?.supportsSupabaseHistory != true) {
+        if (beforeDelete.historyCapability?.supportsWorkerHistory != true) {
             _state.update { it.copy(error = "Deletion is unavailable because this server has not advertised supported Agent history.") }
             return
         }
@@ -629,7 +663,7 @@ class AgentViewModel @Inject constructor(
             val status = (statusRes as? ApiResult.Success)?.data
             val activeUser = (sessionManager.state.value as? SessionState.Active)?.user
             if (activeUser?.scopeIdentity != requestedScope) return@launch
-            val capability = status?.agentHistory?.takeIf { it.supportsSupabaseHistory }
+            val capability = status?.agentHistory?.takeIf { it.supportsWorkerHistory }
             val pendingScope = ma.etherealmber.atlascommerce.data.repo.AgentPendingScope(activeUser.serverUrl, agentPendingAccountKey(activeUser.username))
             val pending = pendingOperationStore.readAll(pendingScope)
             val unresolved = pending.operations.toMutableList()
@@ -649,8 +683,8 @@ class AgentViewModel @Inject constructor(
                     }
                 }
             }
-            // Never call legacy thread routes when the capability is missing, partial, or
-            // advertises R2; this account is fail-closed until a versioned storage mode is named.
+            // Never call thread routes when capability metadata is missing, partial, or unknown.
+            // The explicitly advertised R2 Worker mode is supported with opaque ETag CAS.
             var threadsRes: ApiResult<List<AgentThreadSummaryDto>>? = if (capability == null) null
                 else loadAgentContext { commerceRepository.listAgentThreads() }
             if (threadsRes != null && threadsRes !is ApiResult.Success) {
@@ -658,9 +692,11 @@ class AgentViewModel @Inject constructor(
             }
             val threadLoadError = when {
                 capability == null && status?.agentHistory == null -> "This server omitted Agent history capability metadata. No legacy thread route was used."
-                capability == null && status?.agentHistory?.storage.equals("r2", ignoreCase = true) -> "This server advertises legacy R2 history, which this Android client will not use."
+                capability == null && status?.agentHistory?.storage.equals("r2", ignoreCase = true) -> "The Worker R2 history capability is incomplete or unsupported. No conversation was saved."
                 capability == null -> "This server's Agent history capability is incomplete or unsupported. No legacy thread route was used."
-                threadsRes is ApiResult.Failure -> "Saved conversations could not be loaded (${threadsRes.code}). Check the connection and retry."
+                threadsRes is ApiResult.Failure -> if (threadsRes.httpStatus == 503) {
+                    "L’historique Atlas Agent est temporairement indisponible (503). Les conversations locales sont conservées; réessayez."
+                } else "Saved conversations could not be loaded (${threadsRes.code}). Check the connection and retry."
                 else -> null
             }
             val currentScope = (sessionManager.state.value as? SessionState.Active)?.user?.scopeIdentity
@@ -916,7 +952,7 @@ class AgentViewModel @Inject constructor(
             val activeUser = (sessionManager.state.value as? SessionState.Active)?.user
             if (activeUser?.scopeIdentity != scope || id in deletedThreadIds) return@withLock false
             val capability = _state.value.historyCapability
-            if (capability?.supportsSupabaseHistory != true) {
+            if (capability?.supportsWorkerHistory != true) {
                 markThreadSaveFailure(id, "This server has not advertised supported Agent history. No legacy storage was used.")
                 return@withLock false
             }
@@ -971,7 +1007,7 @@ class AgentViewModel @Inject constructor(
             } catch (error: Exception) {
                 AtlasLogBuffer.log(
                     "AGENT",
-                    "Thread persistence exception: ${error.javaClass.simpleName}: ${AtlasLogBuffer.sanitize(error.message.orEmpty()).take(160)}",
+                    "Thread persistence exception: ${error.javaClass.simpleName}",
                     "WARN",
                 )
                 ApiResult.Failure("THREAD_WRITE_UNCONFIRMED", "The save acknowledgement was not received.")
@@ -1022,7 +1058,7 @@ class AgentViewModel @Inject constructor(
                         error = current.error?.takeUnless(::isAgentThreadSaveError),
                     )
                 }
-                AtlasLogBuffer.log("AGENT", "Conversation snapshot acknowledged: id=${id.take(18)} version=$version")
+                AtlasLogBuffer.log("AGENT", "Conversation snapshot acknowledged")
                 return@withLock true
             }
 
@@ -1123,7 +1159,13 @@ class AgentViewModel @Inject constructor(
 
     fun onInputChange(value: String) {
         _state.update { current ->
-            current.copy(input = value, error = current.error.takeIf { current.threadConflict || current.threadDirty })
+            current.copy(
+                input = value,
+                retryablePrompt = null,
+                error = current.error.takeIf {
+                    current.threadConflict || current.threadDirty || current.retryableThreadId != null
+                },
+            )
         }
     }
 
@@ -1173,6 +1215,31 @@ class AgentViewModel @Inject constructor(
         attachments: List<AgentAttachment> = _state.value.attachments,
         sensitiveConfirmed: Boolean = false,
         responseLanguage: AppLanguage = AppLanguage.FRENCH,
+    ) = sendPromptInternal(prompt, attachments, sensitiveConfirmed, responseLanguage, retryingUnavailable = false)
+
+    /** Explicit retry is exposed only for a Worker 503, never for an interrupted/ambiguous stream. */
+    fun retryUnavailablePrompt() {
+        val current = _state.value
+        val prompt = current.retryablePrompt ?: return
+        val lastMessage = current.messages.lastOrNull()
+        if (current.sending || current.loadingThread || current.threadDirty || current.threadConflict ||
+            current.unresolvedOperations.isNotEmpty() || lastMessage?.fromUser != true || lastMessage.text != prompt
+        ) return
+        sendPromptInternal(
+            prompt = prompt,
+            attachments = emptyList(),
+            sensitiveConfirmed = true,
+            responseLanguage = retryableResponseLanguage,
+            retryingUnavailable = true,
+        )
+    }
+
+    private fun sendPromptInternal(
+        prompt: String,
+        attachments: List<AgentAttachment>,
+        sensitiveConfirmed: Boolean,
+        responseLanguage: AppLanguage,
+        retryingUnavailable: Boolean,
     ) {
         val typed = prompt.trim()
         val attachmentOnlyPrompt = when (responseLanguage) {
@@ -1183,11 +1250,22 @@ class AgentViewModel @Inject constructor(
         val clean = typed.ifBlank { if (attachments.isNotEmpty()) attachmentOnlyPrompt else "" }
         val snapshot = _state.value
         if (clean.isBlank() || snapshot.sending || snapshot.loadingThread) return
-        if (snapshot.historyCapability?.supportsSupabaseHistory != true) {
+        snapshot.retryableThreadId?.let { failedThreadId ->
+            val message = when (responseLanguage) {
+                AppLanguage.FRENCH -> "Rechargez la discussion avant d’envoyer un nouveau message. Votre texte reste dans le champ."
+                AppLanguage.ENGLISH -> "Reload the conversation before sending a new message. Your text remains in the composer."
+                AppLanguage.ARABIC -> "أعد تحميل المحادثة قبل إرسال رسالة جديدة. سيبقى النص في حقل الإدخال."
+            }
+            _state.update { current ->
+                if (current.retryableThreadId == failedThreadId) current.copy(error = message) else current
+            }
+            return
+        }
+        if (snapshot.historyCapability?.supportsWorkerHistory != true) {
             val rawCapability = snapshot.status?.agentHistory
             val reason = when {
                 rawCapability == null -> "This server omitted Agent history capability metadata."
-                rawCapability.storage.equals("r2", ignoreCase = true) -> "This server advertises legacy R2 history, which this Android client will not use."
+                rawCapability.storage.equals("r2", ignoreCase = true) -> "The Worker R2 history capability is incomplete or unsupported. Local changes were kept; no overwrite was attempted."
                 else -> "This server's Agent history capability is incomplete or unsupported."
             }
             _state.update { it.copy(error = "$reason The text remains in the composer and was not sent.") }
@@ -1217,7 +1295,7 @@ class AgentViewModel @Inject constructor(
             return
         }
 
-        if (isForbiddenAgentRequest(clean)) {
+        if (!retryingUnavailable && isForbiddenAgentRequest(clean)) {
             val refusal = when (responseLanguage) {
                 AppLanguage.FRENCH -> "Je ne peux pas accéder aux données locales ou au cache, supprimer des éléments ou des serveurs, ni fermer votre session."
                 AppLanguage.ENGLISH -> "I can’t access local data or cache, delete items or servers, or sign you out."
@@ -1235,13 +1313,13 @@ class AgentViewModel @Inject constructor(
 
         // Explicit native navigation is safe and deterministic. Handle it locally instead of
         // waiting for business-context requests and an LLM round-trip to perform a tab switch.
-        val localAction = if (attachments.isEmpty()) detectExplicitAgentLocalAction(clean) else null
+        val localAction = if (!retryingUnavailable && attachments.isEmpty()) detectExplicitAgentLocalAction(clean) else null
         if (localAction != null) {
             executeLocalAction(clean, typed, localAction, responseLanguage, snapshot)
             return
         }
 
-        val localNavigation = if (attachments.isEmpty()) detectExplicitAgentNavigationRequest(clean) else null
+        val localNavigation = if (!retryingUnavailable && attachments.isEmpty()) detectExplicitAgentNavigationRequest(clean) else null
         if (localNavigation != null) {
             activeSendRequestId = null
             val localReply = when (responseLanguage) {
@@ -1292,13 +1370,13 @@ class AgentViewModel @Inject constructor(
         val requestId = UUID.randomUUID().toString()
         activeSendRequestId = requestId
         val resolvedTitle = snapshot.activeThreadTitle.ifBlank { clean.take(48) }
-        val userBubble = ChatMessage(
-            fromUser = true,
-            text = clean,
-            attachmentNames = attachments.map { it.name },
-        )
+        val userBubble = if (retryingUnavailable) {
+            snapshot.messages.lastOrNull()?.takeIf { it.fromUser && it.text == clean } ?: return
+        } else {
+            ChatMessage(fromUser = true, text = clean, attachmentNames = attachments.map { it.name })
+        }
 
-        AtlasLogBuffer.log("AGENT", "Chat request started: request=${requestId.take(8)} thread=$activeId")
+        AtlasLogBuffer.log("AGENT", "Chat request started: request=${requestId.take(8)}")
         _state.update {
             it.copy(
                 input = clearSubmittedAgentDraft(it.input, typed),
@@ -1307,9 +1385,11 @@ class AgentViewModel @Inject constructor(
                 streamingReply = "",
                 streamingTools = emptyList(),
                 error = null,
+                retryablePrompt = null,
+                retryableThreadId = null,
                 threadConflict = false,
                 threadDirty = true,
-                messages = it.messages + userBubble,
+                messages = if (retryingUnavailable) it.messages else it.messages + userBubble,
             )
         }
 
@@ -1321,9 +1401,10 @@ class AgentViewModel @Inject constructor(
                 return@launch
             }
             val requestScope = activeUser.scopeIdentity
-            // The parent snapshot must be acknowledged by the Worker before chat/stream starts.
-            // This is deliberately fail-closed until the final Worker create/version contract is deployed.
-            val parentSaved = persistAgentThread(requestScope, activeId, resolvedTitle, snapshot.messages + userBubble)
+            // Create/confirm the parent before chat; a manual 503 retry reuses that already-confirmed
+            // parent and never repeats its write. Worker chat owns authorization and uses the session.
+            val parentSaved = retryingUnavailable ||
+                persistAgentThread(requestScope, activeId, resolvedTitle, snapshot.messages + userBubble)
             if (!parentSaved) {
                 if (activeSendRequestId == requestId) activeSendRequestId = null
                 _state.update { current ->
@@ -1337,55 +1418,39 @@ class AgentViewModel @Inject constructor(
                 }
                 return@launch
             }
-            val imageAttachments = attachments.flatMap { it.imageDataUrls }.take(4)
-            val documentAttachments = attachments.flatMap { it.documentDataUrls }.take(2)
             val result = try {
-                if (imageAttachments.isNotEmpty()) {
-                    // The Worker keeps vision on the established buffered response path.
-                    commerceRepository.assistChat(
-                        message = clean,
-                        role = activeUser.role,
-                        username = activeUser.username,
-                        threadId = activeId,
-                        images = imageAttachments,
-                        documents = documentAttachments,
-                        responseLanguage = responseLanguage,
-                    )
-                } else {
-                    commerceRepository.assistChatStream(
-                        message = clean,
-                        role = activeUser.role,
-                        username = activeUser.username,
-                        threadId = activeId,
-                        documents = documentAttachments,
-                        responseLanguage = responseLanguage,
-                        onToken = { token ->
-                            if (isCurrentSend(requestId, activeId)) {
-                                _state.update { current ->
-                                    if (current.activeThreadId == activeId && current.sending) {
-                                        current.copy(streamingReply = current.streamingReply + token)
-                                    } else current
-                                }
+                commerceRepository.assistChatStream(
+                    message = clean,
+                    role = activeUser.role,
+                    username = activeUser.username,
+                    threadId = activeId,
+                    responseLanguage = responseLanguage,
+                    onToken = { token ->
+                        if (isCurrentSend(requestId, activeId)) {
+                            _state.update { current ->
+                                if (current.activeThreadId == activeId && current.sending) {
+                                    current.copy(streamingReply = current.streamingReply + token)
+                                } else current
                             }
-                        },
-                        onTool = { tool ->
-                            if (isCurrentSend(requestId, activeId)) {
-                                _state.update { current ->
-                                    if (current.activeThreadId == activeId && current.sending) {
-                                        current.copy(streamingTools = current.streamingTools + tool)
-                                    } else current
-                                }
+                        }
+                    },
+                    onTool = { tool ->
+                        if (isCurrentSend(requestId, activeId)) {
+                            _state.update { current ->
+                                if (current.activeThreadId == activeId && current.sending) {
+                                    current.copy(streamingTools = current.streamingTools + tool)
+                                } else current
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             } catch (cancelled: CancellationException) {
                 finishSendWithError(requestId, activeId, "Réponse interrompue. Vous pouvez réessayer.")
                 throw cancelled
             } catch (error: Exception) {
                 AtlasLogBuffer.log(
                     "AGENT",
-                    "Chat request failed: ${error.javaClass.simpleName}: ${AtlasLogBuffer.sanitize(error.message.orEmpty()).take(180)}",
+                    "Chat request failed: ${error.javaClass.simpleName}",
                     "ERROR",
                 )
                 finishSendWithError(requestId, activeId, "Atlas Agent n'a pas pu terminer la réponse. Vérifiez la connexion puis réessayez.")
@@ -1408,11 +1473,19 @@ class AgentViewModel @Inject constructor(
             when (result) {
                 is ApiResult.Failure -> {
                     AtlasLogBuffer.log("AGENT", "Chat request failed: ${result.code}", "ERROR")
-                    // Refresh quota right away in case server returned 429 / quota reached.
-                    val refreshedPolicy = (commerceRepository.agentPolicy() as? ApiResult.Success)?.data
-                    finishSendWithError(requestId, activeId, result.message, refreshedPolicy)
+                    // 503 responses are preflight Worker failures. Keep the confirmed parent and
+                    // expose only a user-triggered retry; never replay the chat automatically.
+                    val retryPrompt = result.httpStatus?.let { if (it == 503) userBubble.text else null }
+                    if (retryPrompt != null) retryableResponseLanguage = responseLanguage
+                    // Refresh quota only for a quota rejection; don't delay a visible 503 retry action.
+                    val refreshedPolicy = if (result.httpStatus == 429 || result.code == "AGENT_QUOTA") {
+                        (commerceRepository.agentPolicy() as? ApiResult.Success)?.data
+                    } else null
+                    finishSendWithError(requestId, activeId, result.message, refreshedPolicy, retryPrompt)
                     val failedTurn = _state.value.messages.takeIf { _state.value.activeThreadId == activeId }
-                    if (failedTurn != null && !persistAgentThread(requestScope, activeId, resolvedTitle, failedTurn)) {
+                    if (result.httpStatus != 503 && failedTurn != null &&
+                        !persistAgentThread(requestScope, activeId, resolvedTitle, failedTurn)
+                    ) {
                         _notices.tryEmit(conversationSaveFailureNotice(responseLanguage))
                     }
                 }
@@ -1473,6 +1546,7 @@ class AgentViewModel @Inject constructor(
         threadId: String,
         message: String,
         updatedPolicy: AgentPolicyDto? = null,
+        retryablePrompt: String? = null,
     ) {
         if (!isCurrentSend(requestId, threadId)) return
         activeSendRequestId = null
@@ -1483,6 +1557,7 @@ class AgentViewModel @Inject constructor(
                 streamingReply = "",
                 streamingTools = emptyList(),
                 policy = updatedPolicy ?: current.policy,
+                retryablePrompt = retryablePrompt,
                 error = message,
             )
         }

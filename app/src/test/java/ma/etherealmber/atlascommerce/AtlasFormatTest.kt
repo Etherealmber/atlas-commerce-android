@@ -140,6 +140,30 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun nestedListItemsRetainIndentationAndBlockSpacing() {
+        val blocks = AtlasMarkdownParser.parse(
+            "Intro paragraph.\n\n- Parent item\n  continuation line\n  - Nested child\n    - Deeper child\n- Sibling\n\nAfter the list.",
+        )
+        assertTrue(blocks[0] is MarkdownBlock.Paragraph)
+        val list = blocks[1] as MarkdownBlock.BulletList
+        assertEquals(
+            listOf("Parent item continuation line", "Nested child", "Deeper child", "Sibling"),
+            list.items.map { it.text },
+        )
+        assertEquals(listOf(0, 1, 2, 0), list.items.map { it.indent })
+        assertEquals(MarkdownBlock.Paragraph("After the list."), blocks[2])
+    }
+
+    @Test
+    fun nestedNumberedItemsRetainIndentation() {
+        val list = AtlasMarkdownParser.parse("1. Parent\n   1. Nested step\n2. Sibling")
+            .single() as MarkdownBlock.NumberedList
+        assertEquals(listOf(1, 1, 2), list.items.map { it.number })
+        assertEquals(listOf("Parent", "Nested step", "Sibling"), list.items.map { it.text })
+        assertEquals(listOf(0, 1, 0), list.items.map { it.indent })
+    }
+
+    @Test
     fun parsesHeadingsCodeBlocksBlockquotesAndHorizontalDividers() {
         val markdown = """
             ## Rapport Stock

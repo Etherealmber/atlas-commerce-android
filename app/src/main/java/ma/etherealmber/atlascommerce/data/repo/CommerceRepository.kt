@@ -81,6 +81,16 @@ import ma.etherealmber.atlascommerce.data.model.SubmitProductRequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal fun agentUnavailableMessage(code: String, workerMessage: String?): String {
+    val detail = workerMessage?.trim()?.takeIf(String::isNotBlank)
+    val lead = when (code) {
+        "no_key" -> "Atlas Agent n’est pas configuré sur le Worker."
+        "AGENT_STORAGE_UNAVAILABLE" -> "L’historique Atlas Agent est temporairement indisponible."
+        else -> "Le service Atlas Agent est temporairement indisponible (503)."
+    }
+    return listOfNotNull(lead, detail).joinToString(" ")
+}
+
 /** Outcome of submitting a product: Admins create immediately; all other roles notify Admin immediately. */
 sealed interface ProductSubmissionOutcome {
     data class CreatedDirectly(val product: ProductDto) : ProductSubmissionOutcome
@@ -738,27 +748,19 @@ class CommerceRepository @Inject constructor(
         return withContext(Dispatchers.IO) {
             try {
                 val response = apiProvider.api().assistChatStream(responseLanguage.tag, request)
-                if (response.code() == 404) {
-                    // Compatibility fallback is only used before an SSE body has opened.
-                    response.errorBody()?.close()
-                    val fallback = assistChat(
-                        message = cleanQuestion,
-                        role = role,
-                        username = username,
-                        threadId = threadId,
-                        images = images,
-                        documents = documents,
-                        responseLanguage = responseLanguage,
-                    )
-                    if (fallback is ApiResult.Success) onToken(fallback.data.reply)
-                    return@withContext fallback
-                }
                 if (!response.isSuccessful) {
                     val raw = response.errorBody()?.use { it.string() }.orEmpty()
                     val payload = runCatching { moshi.adapter(ApiErrorPayload::class.java).fromJson(raw) }.getOrNull()
+                    val code = payload?.code ?: "HTTP_${response.code()}"
+                    val workerMessage = payload?.error ?: payload?.message
+                    val message = if (response.code() == 503) {
+                        agentUnavailableMessage(code, workerMessage)
+                    } else {
+                        workerMessage ?: "Atlas Agent indisponible (${response.code()})."
+                    }
                     return@withContext ApiResult.Failure(
-                        code = payload?.code ?: "HTTP_${response.code()}",
-                        message = payload?.error ?: payload?.message ?: "Atlas Agent indisponible (${response.code()}).",
+                        code = code,
+                        message = message,
                         httpStatus = response.code(),
                     )
                 }

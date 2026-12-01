@@ -270,6 +270,10 @@ internal fun mobileNavigationSuggestion(proposal: AssistProposalDto): AgentNavig
     return AgentNavigationSuggestion(destination)
 }
 
+private fun shouldOfferAgentHistoryRetry(error: String?): Boolean =
+    error?.contains("Saved conversations could not be loaded", ignoreCase = true) == true ||
+        error?.contains("historique Atlas Agent", ignoreCase = true) == true
+
 @Composable
 fun AgentScreen(
     user: SessionUser,
@@ -535,7 +539,7 @@ fun AgentScreen(
             text = {
                 if (state.threads.isEmpty()) {
                     Text(
-                        text = if (state.error?.contains("Saved conversations could not be loaded") == true) {
+                        text = if (shouldOfferAgentHistoryRetry(state.error)) {
                             atlasText(
                                 "Impossible de confirmer l’historique hors ligne. Réessayez lorsque la connexion est rétablie.",
                                 "Could not confirm history while offline. Retry when the connection is restored.",
@@ -549,7 +553,7 @@ fun AgentScreen(
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (state.error?.contains("Saved conversations could not be loaded") == true) {
+                        if (shouldOfferAgentHistoryRetry(state.error)) {
                             Text(
                                 atlasText(
                                     "Historique non actualisé. Les discussions affichées peuvent être périmées; le serveur reste la référence.",
@@ -562,44 +566,18 @@ fun AgentScreen(
                         }
                         state.threads.take(12).forEach { thread ->
                             val isCurrent = thread.id == state.activeThreadId
-                            AtlasCard(
-                                onClick = {
+                            AgentHistoryThreadRow(
+                                thread = thread,
+                                isCurrent = isCurrent,
+                                deleting = thread.id in state.deletingThreadIds,
+                                sendingCurrent = isCurrent && state.sending,
+                                language = selectedAppLanguage,
+                                onSelect = {
                                     viewModel.selectThread(thread)
                                     showHistoryDialog = false
                                 },
-                                padding = 10.dp,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = localizedAgentText(thread.title, selectedAppLanguage).ifBlank { atlasText("Discussion", "Conversation", "محادثة") },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = if (isCurrent) {
-                                                atlasText("Active actuellement", "Currently active", "نشطة حاليًا")
-                                            } else {
-                                                atlasText("Synchronisée au compte", "Synced to account", "متزامنة مع الحساب")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { threadToDelete = thread; showHistoryDialog = false },
-                                        enabled = thread.id !in state.deletingThreadIds && !(isCurrent && state.sending),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Delete,
-                                            contentDescription = atlasText("Supprimer la discussion", "Delete conversation", "حذف المحادثة"),
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                }
-                            }
+                                onDelete = { threadToDelete = thread; showHistoryDialog = false },
+                            )
                         }
                     }
                 }
@@ -617,8 +595,15 @@ fun AgentScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showHistoryDialog = false }) {
-                    Text(atlasText("Fermer", "Close", "إغلاق"))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (shouldOfferAgentHistoryRetry(state.error)) {
+                        TextButton(onClick = { viewModel.refreshContext() }) {
+                            Text(atlasText("Réessayer", "Try again", "أعد المحاولة"))
+                        }
+                    }
+                    TextButton(onClick = { showHistoryDialog = false }) {
+                        Text(atlasText("Fermer", "Close", "إغلاق"))
+                    }
                 }
             },
         )
@@ -878,20 +863,18 @@ fun AgentScreen(
                                     },
                                     message = atlasNotice(state.error.orEmpty(), LocalAtlasLanguage.current),
                                 )
-                                if (state.threadConflict) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextButton(onClick = viewModel::reloadConflictedThread) {
-                                            Text(atlasText("Recharger la version serveur", "Reload server version", "إعادة تحميل نسخة الخادم"))
-                                        }
-                                        TextButton(onClick = viewModel::keepConflictAsSeparateCopy) {
-                                            Text(atlasText("Garder une copie séparée", "Keep a separate copy", "الاحتفاظ بنسخة منفصلة"))
-                                        }
-                                    }
-                                } else if (state.threadDirty && state.messages.isNotEmpty()) {
-                                    TextButton(onClick = viewModel::keepConflictAsSeparateCopy) {
-                                        Text(atlasText("Enregistrer comme copie séparée", "Save as separate copy", "حفظ كنسخة منفصلة"))
-                                    }
-                                }
+                                AgentConversationErrorActions(
+                                    conflict = state.threadConflict,
+                                    showRetry = (state.retryablePrompt != null && !state.threadDirty && state.unresolvedOperations.isEmpty()) ||
+                                        (state.retryableThreadId != null && !state.threadDirty),
+                                    showKeepCopy = state.threadDirty && state.messages.isNotEmpty(),
+                                    onReload = viewModel::reloadConflictedThread,
+                                    onRetry = {
+                                        if (state.retryablePrompt != null) viewModel.retryUnavailablePrompt()
+                                        else viewModel.retryFailedThreadLoad()
+                                    },
+                                    onKeepCopy = viewModel::keepConflictAsSeparateCopy,
+                                )
                             }
                         }
                     }
@@ -925,7 +908,7 @@ fun AgentScreen(
                                             Text(atlasText("Copier le texte", "Copy text", "نسخ النص"))
                                         }
                                         TextButton(
-                                            enabled = !state.sending && state.historyCapability?.supportsSupabaseHistory == true,
+                                            enabled = !state.sending && state.historyCapability?.supportsWorkerHistory == true,
                                             onClick = { viewModel.keepPendingOperationAsCopy(pending.operationId) },
                                         ) {
                                             Text(atlasText("Récupérer comme nouvelle discussion", "Recover as a new conversation", "استعادة كمحادثة جديدة"))
@@ -1666,7 +1649,7 @@ private fun AgentUpdateControls(
 }
 
 @Composable
-private fun ChatBubbleRow(
+internal fun ChatBubbleRow(
     message: AgentViewModel.ChatMessage,
     approvingId: String?,
     onCopy: () -> Unit,
@@ -1961,7 +1944,72 @@ private fun AgentAvatar() {
 }
 
 @Composable
-private fun AgentStartupLoadingCard() {
+internal fun AgentHistoryThreadRow(
+    thread: AgentThreadSummaryDto,
+    isCurrent: Boolean,
+    deleting: Boolean,
+    sendingCurrent: Boolean,
+    language: AppLanguage,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    AtlasCard(onClick = onSelect, padding = 10.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = localizedAgentText(thread.title, language).ifBlank { atlasText("Discussion", "Conversation", "محادثة") },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (isCurrent) atlasText("Active actuellement", "Currently active", "نشطة حاليًا")
+                    else atlasText("Synchronisée au compte", "Synced to account", "متزامنة مع الحساب"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onDelete, enabled = !deleting && !sendingCurrent) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = atlasText("Supprimer la discussion", "Delete conversation", "حذف المحادثة"),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AgentConversationErrorActions(
+    conflict: Boolean,
+    showRetry: Boolean,
+    showKeepCopy: Boolean,
+    onReload: () -> Unit,
+    onRetry: () -> Unit,
+    onKeepCopy: () -> Unit,
+) {
+    when {
+        conflict -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onReload) {
+                Text(atlasText("Recharger la version serveur", "Reload server version", "إعادة تحميل نسخة الخادم"))
+            }
+            TextButton(onClick = onKeepCopy) {
+                Text(atlasText("Garder une copie séparée", "Keep a separate copy", "الاحتفاظ بنسخة منفصلة"))
+            }
+        }
+        showRetry -> TextButton(onClick = onRetry) {
+            Text(atlasText("Réessayer", "Try again", "أعد المحاولة"))
+        }
+        showKeepCopy -> TextButton(onClick = onKeepCopy) {
+            Text(atlasText("Enregistrer comme copie séparée", "Save as separate copy", "حفظ كنسخة منفصلة"))
+        }
+    }
+}
+
+@Composable
+internal fun AgentStartupLoadingCard() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),

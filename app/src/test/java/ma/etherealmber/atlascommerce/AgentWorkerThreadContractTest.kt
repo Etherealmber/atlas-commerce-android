@@ -15,6 +15,8 @@ import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
 import ma.etherealmber.atlascommerce.data.model.PutAgentThreadRequest
+import ma.etherealmber.atlascommerce.data.model.AssistChatRequest
+import ma.etherealmber.atlascommerce.data.repo.agentUnavailableMessage
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -132,6 +134,104 @@ class AgentWorkerThreadContractTest {
             assertTrue(replayBody.contains("\"expected_version\":\"opaque:prior-revision\""))
             assertTrue(replayBody.contains("\"title\":\"Pending exact snapshot\""))
             assertTrue(replayBody.contains("\"text\":\"keep exactly\""))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun chatStreamUsesWorkerSessionRoutesAndReports503WithoutASecondRequest() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                .setBody("""event: token
+data: {"t":"Bonjour"}
+
+event: done
+data: {"reply":"Bonjour","thread_id":"t-android"}
+
+"""),
+        )
+        server.enqueue(json("""{"success":false,"code":"no_key","error":"Clé Agent absente."}""").setResponseCode(503))
+        server.start()
+        try {
+            val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .client(OkHttpClient.Builder().addInterceptor { chain ->
+                    chain.proceed(chain.request().newBuilder().header("Authorization", "Bearer test-session").build())
+                }.build())
+                .addConverterFactory(MoshiConverterFactory.create(moshi))
+                .build()
+                .create(AtlasApi::class.java)
+            val request = AssistChatRequest(
+                message = "Question test",
+                userMessage = "Question test",
+                threadId = "t-android",
+                responseLanguage = "fr",
+            )
+
+            val streamed = api.assistChatStream("fr", request)
+            assertEquals(200, streamed.code())
+            assertTrue(streamed.body()?.string()?.contains("event: done") == true)
+            val chatRequest = server.takeRequest()
+            assertEquals("POST", chatRequest.method)
+            assertEquals("/api/assist/chat/stream", chatRequest.path)
+            assertEquals("Bearer test-session", chatRequest.getHeader("Authorization"))
+            assertEquals("fr", chatRequest.getHeader("Accept-Language"))
+            assertEquals("text/event-stream", chatRequest.getHeader("Accept"))
+            val payload = chatRequest.body.readUtf8()
+            assertTrue(payload.contains("\"user_message\":\"Question test\""))
+            assertTrue(payload.contains("\"thread_id\":\"t-android\""))
+            assertTrue(payload.contains("\"response_language\":\"fr\""))
+
+            val unavailable = api.assistChatStream("fr", request)
+            assertEquals(503, unavailable.code())
+            val raw = unavailable.errorBody()?.string().orEmpty()
+            val error = moshi.adapter(ma.etherealmber.atlascommerce.core.net.ApiErrorPayload::class.java).fromJson(raw)!!
+            assertEquals("no_key", error.code)
+            assertEquals(
+                "Atlas Agent n’est pas configuré sur le Worker. Clé Agent absente.",
+                agentUnavailableMessage(error.code.orEmpty(), error.error),
+            )
+            assertEquals(2, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun versionConflictIsReturnedAs409AndDoesNotChangeOpaqueCasPayload() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(json("""{"success":false,"code":"AGENT_THREAD_CONFLICT","error":"Cette conversation a été modifiée ailleurs."}""").setResponseCode(409))
+        server.start()
+        try {
+            val moshi = Moshi.Builder()
+                .add(ExplicitNullableString::class.java, ExplicitNullableStringJsonAdapter())
+                .addLast(KotlinJsonAdapterFactory())
+                .build()
+            val api = Retrofit.Builder().baseUrl(server.url("/"))
+                .client(OkHttpClient())
+                .addConverterFactory(MoshiConverterFactory.create(moshi))
+                .build().create(AtlasApi::class.java)
+            val error = runCatching {
+                api.putAgentThread(
+                    "t-existing",
+                    PutAgentThreadRequest(
+                        title = "Local edit retained",
+                        messages = listOf(AgentThreadMessageDto("user", "private local text")),
+                        expectedVersion = ExplicitNullableString("revision:abc/9"),
+                    ),
+                )
+            }.exceptionOrNull()
+            assertTrue(error is HttpException && (error as HttpException).code() == 409)
+            val request = server.takeRequest()
+            assertEquals("PUT", request.method)
+            assertEquals("/api/admin/agent/threads/t-existing", request.path)
+            assertTrue(request.body.readUtf8().contains("\"expected_version\":\"revision:abc/9\""))
+            assertEquals(1, server.requestCount)
         } finally {
             server.shutdown()
         }
