@@ -29,6 +29,7 @@ public final class LegacySourceQuarantine {
             "androidTest/java/ma/etherealmber/atlascommerce/ui/components/AtlasAnimatedBrandTest.kt",
             "androidTest/java/ma/etherealmber/atlascommerce/ui/components/AtlasMobileWelcomeScreenTest.kt",
             "androidTest/java/ma/etherealmber/atlascommerce/ui/i18n/AtlasToolbarPillsTest.kt",
+            "androidTest/java/ma/etherealmber/atlascommerce/ui/screens/agent/AgentConversationUiTest.kt",
             "debug/AndroidManifest.xml",
             "debug/res/xml/debug_network_security_config.xml",
             "main/AndroidManifest.xml",
