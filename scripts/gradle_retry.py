@@ -17,7 +17,7 @@ _RATE_LIMIT = re.compile(
     re.IGNORECASE,
 )
 _MAVEN_ARTIFACT_URL = re.compile(
-    r"https?://[^\s\"'<>]+/(?:maven2|repository)/[^\s\"'<>]+",
+    r"https?://[^\s\"'<>]+/(?:maven2|repository|m2)/[^\s\"'<>]+",
     re.IGNORECASE,
 )
 _DEPENDENCY_RESOLUTION = re.compile(
