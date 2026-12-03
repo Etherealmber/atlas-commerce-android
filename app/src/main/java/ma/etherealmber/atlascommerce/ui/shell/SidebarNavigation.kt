@@ -56,8 +56,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,15 +84,19 @@ internal fun AtlasSidebarBrand(
     val dark = ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme.current
     val motionEnabled = LocalAtlasAnimationsEnabled.current
     val description = if (expanded) "Atlas Commerce, collapse navigation" else "Atlas Commerce, expand navigation"
+    val toggleDescription = atlasText(
+        if (expanded) "Appuyez deux fois pour réduire la navigation" else "Appuyez deux fois pour développer la navigation",
+        if (expanded) "Double-tap to collapse navigation" else "Double-tap to expand navigation",
+        if (expanded) "انقر مرتين لطيّ التنقل" else "انقر مرتين لتوسيع التنقل",
+    )
     val rowModifier = if (canCollapse) {
-        modifier.atlasTapSequenceGestures(onDoubleTap = onToggleCollapse, onTripleTap = onToggleCollapse)
-            .semantics {
-                contentDescription = description
-                customActions = listOf(CustomAccessibilityAction(if (expanded) "Collapse navigation" else "Expand navigation") {
-                    onToggleCollapse()
-                    true
-                })
-            }
+        modifier.semantics {
+            contentDescription = description
+            customActions = listOf(CustomAccessibilityAction(if (expanded) "Collapse navigation" else "Expand navigation") {
+                onToggleCollapse()
+                true
+            })
+        }
     } else modifier.semantics { contentDescription = "Atlas Commerce" }
     val lockupAlpha by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
@@ -102,11 +108,15 @@ internal fun AtlasSidebarBrand(
         animationSpec = if (motionEnabled) tween(220, delayMillis = 120) else tween(0),
         label = "sidebar-mark-alpha",
     )
-    Box(
+    Row(
         modifier = rowModifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (canCollapse && expanded) 8.dp else 0.dp),
     ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.weight(1f).height(58.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             AtlasAnimatedBrand(
                 modifier = Modifier.width(142.dp)
                     .graphicsLayer { alpha = lockupAlpha },
@@ -116,8 +126,9 @@ internal fun AtlasSidebarBrand(
                 contentDescription = "Atlas Commerce",
             )
             AtlasAnimatedBrand(
-                modifier = Modifier.graphicsLayer { alpha = markAlpha },
-                height = 30.dp,
+                modifier = Modifier.size(if (expanded) 30.dp else 24.dp)
+                    .graphicsLayer { alpha = markAlpha },
+                height = if (expanded) 30.dp else 24.dp,
                 tint = MaterialTheme.colorScheme.onSurface,
                 markOnly = true,
                 morphKey = expanded,
@@ -126,8 +137,17 @@ internal fun AtlasSidebarBrand(
         }
         if (canCollapse) {
             Surface(
-                onClick = onToggleCollapse,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier
+                    .size(36.dp)
+                    .atlasDoubleTapOnly(onToggleCollapse)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = toggleDescription
+                        onClick(label = toggleDescription) {
+                            onToggleCollapse()
+                            true
+                        }
+                    },
                 shape = RoundedCornerShape(12.dp),
                 color = if (dark) Color(0xFF27272A) else Color(0xFFF4F4F5),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -135,9 +155,9 @@ internal fun AtlasSidebarBrand(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Outlined.ChevronRight,
-                        contentDescription = atlasText(if (expanded) "Réduire la navigation" else "Développer la navigation", if (expanded) "Collapse navigation" else "Expand navigation", if (expanded) "طيّ التنقل" else "توسيع التنقل"),
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f },
+                        modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = if (expanded) 180f else 0f },
                     )
                 }
             }
@@ -432,7 +452,7 @@ private fun SidebarNavigationItem(
                     }
                 },
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(32.dp)) {
                     if (leadingContent != null) {
                         leadingContent()
                     } else {
@@ -440,7 +460,7 @@ private fun SidebarNavigationItem(
                             imageVector = icon,
                             contentDescription = if (expanded) null else label,
                             tint = if (isSelected) selectedForeground else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
                 }

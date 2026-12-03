@@ -58,6 +58,12 @@ private fun remainingClock(millis: Long): String {
 private fun remainingMinutes(millis: Long): String =
     "${(millis.coerceAtLeast(0L) + 59_999L) / 60_000L}m"
 
+internal fun shouldShowDemoStartPrompt(
+    demoState: String?,
+    introSeen: Boolean,
+    reopened: Boolean = false,
+): Boolean = demoState == "new" && !introSeen && !reopened
+
 @Composable
 fun rememberDemoRemaining(user: SessionUser): Long {
     val expiry = user.demoExpiresAtMillis ?: return 0L
@@ -84,11 +90,13 @@ fun DemoSessionPresentation(
     onLeave: () -> Unit,
 ) {
     if (user.demoExpiresAtMillis == null) return
-    var introOpen by rememberSaveable(user.scopeIdentity) { mutableStateOf(user.demoState == "new") }
+    var introOpen by rememberSaveable(user.scopeIdentity) {
+        mutableStateOf(shouldShowDemoStartPrompt(user.demoState, introSeen = false))
+    }
     var introSeen by rememberSaveable(user.scopeIdentity) { mutableStateOf(user.demoState != "new") }
     var reopened by remember { mutableStateOf(false) }
-    LaunchedEffect(user.demoState) {
-        if (user.demoState == "new" && !introSeen) introOpen = true
+    LaunchedEffect(user.demoState, introSeen) {
+        if (shouldShowDemoStartPrompt(user.demoState, introSeen)) introOpen = true
     }
     LaunchedEffect(infoRequest) {
         if (infoRequest > 0) {
@@ -98,7 +106,7 @@ fun DemoSessionPresentation(
         }
     }
     if (introOpen) {
-        val firstIntro = user.demoState == "new" && !introSeen && !reopened
+        val firstIntro = shouldShowDemoStartPrompt(user.demoState, introSeen, reopened)
         val closeIntro = {
             introOpen = false
             reopened = false
@@ -112,6 +120,7 @@ fun DemoSessionPresentation(
                 DemoIntroContent(
                     minutes = user.demoMinutes ?: 20,
                     remaining = remaining,
+                    alreadyStarted = !firstIntro,
                     onStart = closeIntro,
                     onLeave = onLeave,
                     modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 24.dp),
@@ -126,6 +135,7 @@ fun DemoSessionPresentation(
                 DemoIntroContent(
                     minutes = user.demoMinutes ?: 20,
                     remaining = remaining,
+                    alreadyStarted = !firstIntro,
                     onStart = closeIntro,
                     onLeave = onLeave,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp),
@@ -193,6 +203,7 @@ fun DemoTimerBarAction(
 private fun DemoIntroContent(
     minutes: Int,
     remaining: Long,
+    alreadyStarted: Boolean,
     onStart: () -> Unit,
     onLeave: () -> Unit,
     modifier: Modifier = Modifier,
@@ -211,7 +222,15 @@ private fun DemoIntroContent(
             Surface(color = Color(0xFFF97316).copy(alpha = 0.13f), shape = CircleShape) {
                 Text(atlasText("MODE DÉMO", "DEMO MODE", "الوضع التجريبي"), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = Color(0xFFF97316), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
             }
-            Text(atlasText("${minutes} minutes pour tout essayer", "${minutes} minutes to try everything", "${minutes} دقيقة لتجربة كل شيء"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (alreadyStarted) {
+                    atlasText("Votre démo est déjà en cours", "Your demo is already running", "العرض التجريبي قيد التشغيل بالفعل")
+                } else {
+                    atlasText("${minutes} minutes pour tout essayer", "${minutes} minutes to try everything", "${minutes} دقيقة لتجربة كل شيء")
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
             DemoBullet("${minutes} min d’essai", ", une fois toutes les 24 heures sur cet appareil.", "${minutes} min trial", ", once every 24 hours on this device.", "${minutes} دقيقة تجريبية", "، مرة كل 24 ساعة على هذا الجهاز.")
             DemoBullet("Données fictives", " : créez, modifiez ou supprimez librement produits, ventes, clients…", "Fictitious data", " : freely create, edit, or delete products, sales, customers…", "بيانات وهمية", " : أنشئ المنتجات والمبيعات والعملاء وعدّلها أو احذفها بحرية…")
             DemoBullet("Remise à zéro automatique", " : la base de démo est effacée à la fin des ${minutes} minutes.", "Automatic reset", " : the demo database is erased after ${minutes} minutes.", "إعادة ضبط تلقائية", " : تُمسح قاعدة البيانات التجريبية بعد ${minutes} دقيقة.")
@@ -227,7 +246,14 @@ private fun DemoIntroContent(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = label),
             ) {
-                Text(atlasText("Commencer la démo", "Start demo", "ابدأ العرض التجريبي"), fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = if (alreadyStarted) {
+                        atlasText("Continuer la démo", "Continue demo", "متابعة العرض التجريبي")
+                    } else {
+                        atlasText("Commencer la démo", "Start demo", "ابدأ العرض التجريبي")
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             TextButton(onClick = onLeave, modifier = Modifier.fillMaxWidth()) {
                 Text(atlasText("Quitter la démo", "Leave demo", "إنهاء العرض التجريبي"))

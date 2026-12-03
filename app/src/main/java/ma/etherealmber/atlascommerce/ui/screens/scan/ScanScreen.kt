@@ -34,6 +34,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import ma.etherealmber.atlascommerce.ui.icons.AtlasIcons as Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -84,6 +86,7 @@ import ma.etherealmber.atlascommerce.ui.components.AtlasTone
 import ma.etherealmber.atlascommerce.ui.components.BarcodeCameraView
 import ma.etherealmber.atlascommerce.ui.components.CameraVisualStyle
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
+import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingDockPadding
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingTopBarPadding
 import ma.etherealmber.atlascommerce.ui.components.ProductCreateDialog
 import ma.etherealmber.atlascommerce.ui.components.ScanFeedback
@@ -183,20 +186,6 @@ fun ScanScreen(
             showCreateDialog = true
         }
     }
-    LaunchedEffect(createProductRequest) {
-        if (createProductRequest > 0) {
-            showCreateDialog = true
-            onCreateProductRequestHandled()
-        }
-    }
-
-    LaunchedEffect(createProductRequest) {
-        if (createProductRequest > 0) {
-            showCreateDialog = true
-            onCreateProductRequestHandled()
-        }
-    }
-
     LaunchedEffect(createProductRequest) {
         if (createProductRequest > 0) {
             showCreateDialog = true
@@ -403,12 +392,14 @@ fun ScanScreen(
         }
 
         Surface(
+            modifier = Modifier.padding(bottom = LocalAtlasFloatingDockPadding.current),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = Atlas.density.screenPadding, vertical = 12.dp),
             ) {
                 // Needed items & open scan requests quick strip

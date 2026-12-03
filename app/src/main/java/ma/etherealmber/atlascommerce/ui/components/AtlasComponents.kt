@@ -534,7 +534,7 @@ fun AtlasButton(
             )
             Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(
@@ -576,7 +576,7 @@ fun AtlasOutlinedButton(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
         Text(

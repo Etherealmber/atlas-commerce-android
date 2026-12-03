@@ -932,13 +932,23 @@ fun MainShell(
     ) { padding ->
         val layoutDirection = LocalLayoutDirection.current
         val safeTopInset = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+        val contentTopInset = if (
+            TabletNavigationLayout.shouldUseScaffoldContentTopInset(
+                isTablet = useRail,
+                hasPinnedTopBar = shellTopBarVisible,
+            )
+        ) {
+            padding.calculateTopPadding()
+        } else {
+            safeTopInset
+        }
         Box(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(floatingBarScrollConnection)
                 .padding(
                     start = padding.calculateLeftPadding(layoutDirection),
-                    top = safeTopInset,
+                    top = contentTopInset,
                     end = padding.calculateRightPadding(layoutDirection),
                     bottom = padding.calculateBottomPadding(),
                 )
@@ -984,7 +994,7 @@ fun MainShell(
                     cartCount = cartCount,
                     notificationCount = notificationCount,
                     updateState = updateState,
-                    expanded = !sidebarCanExpand || sidebarExpanded,
+                    expanded = sidebarExpanded,
                     onOpenDataStorageManager = openDataCacheManager,
                     dataStorageSelected = showDataCacheManagerDialog,
                     canCollapse = sidebarCanExpand,
@@ -1232,8 +1242,8 @@ fun MainShell(
             remaining = demoRemaining,
             infoRequest = demoInfoRequest,
             onInfoHandled = { demoInfoRequest = 0 },
-            onMarkIntroSeen = appViewModel::markDemoIntroSeen,
-            onLeave = onSignOut,
+            onMarkIntroSeen = onMarkDemoIntroSeen,
+            onLeave = onLeaveDemo,
         )
     }
     if (showSidebarSignOutConfirmation) {
@@ -1377,7 +1387,7 @@ private fun AtlasFloatingBottomBar(
                     hoveredElevation = 7.dp,
                 ),
             ) {
-                Icon(centerTab.icon, contentDescription = centerTab.localizedLabel(), modifier = Modifier.size(25.dp))
+                Icon(centerTab.icon, contentDescription = centerTab.localizedLabel(), modifier = Modifier.size(28.dp))
             }
             Column(
                 modifier = Modifier
@@ -1479,7 +1489,7 @@ private fun FloatingBottomBarItem(
                     tint = tint,
                     modifier = Modifier
                         .offset(y = iconOffset)
-                        .size(20.dp)
+                        .size(26.dp)
                         .graphicsLayer {
                             scaleX = (if (motionEnabled) iconScale else 1f) * pressScale
                             scaleY = (if (motionEnabled) iconScale else 1f) * pressScale

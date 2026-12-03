@@ -15,6 +15,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Runs an action only after a double tap; a single tap remains inert. */
+internal fun Modifier.atlasDoubleTapOnly(onDoubleTap: () -> Unit): Modifier =
+    pointerInput(onDoubleTap) {
+        detectTapGestures(onDoubleTap = { onDoubleTap() })
+    }
+
 /**
  * Adds a no-ripple multi-tap gesture while retaining an optional double-tap and long-press.
  * A double-tap action is deferred briefly so a third tap wins and only fires the triple action.

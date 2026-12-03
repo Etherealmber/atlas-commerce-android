@@ -24,6 +24,10 @@ internal object TabletNavigationLayout {
 
     fun shouldShowFloatingPageTopBar(windowWidthDp: Int): Boolean =
         windowWidthDp < RAIL_BREAKPOINT_DP
+
+    /** Pinned tablet bars consume page space; mobile floating bars keep their overlay spacing. */
+    fun shouldUseScaffoldContentTopInset(isTablet: Boolean, hasPinnedTopBar: Boolean): Boolean =
+        isTablet && hasPinnedTopBar
 }
 
 /** Keep a dismissed prompt hidden until permission state is rechecked on Activity resume. */
