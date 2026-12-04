@@ -220,8 +220,6 @@ fun MainShell(
     onActiveTabChange: ((String) -> Unit)? = null,
     lastBottomTabOverride: String? = null,
     onLastBottomTabChange: ((String) -> Unit)? = null,
-    sidebarCollapsed: Boolean = false,
-    onSidebarCollapsedChange: (Boolean) -> Unit = {},
     isForeground: Boolean = true,
     externalTabRequest: String? = null,
     onExternalTabHandled: () -> Unit = {},
@@ -486,10 +484,9 @@ fun MainShell(
     val pageTarget = ShellPageTarget(tab = tab, isDataStorage = useRail && showDataCacheManagerDialog)
     // A full drawer consumes too much of a medium-width window (especially split-screen).
     // Keep those windows on a compact rail; allow an expanded drawer from 840dp upward.
-    val sidebarCanExpand = maxWidth >= TabletNavigationLayout.EXPANDED_BREAKPOINT_DP.dp
-    val sidebarExpanded = sidebarCanExpand && !sidebarCollapsed
+    val sidebarExpanded = maxWidth >= TabletNavigationLayout.EXPANDED_BREAKPOINT_DP.dp
     val sidebarWidth by animateDpAsState(
-        targetValue = TabletNavigationLayout.sidebarWidthDp(maxWidth.value.toInt(), sidebarCollapsed).dp,
+        targetValue = TabletNavigationLayout.sidebarWidthDp(maxWidth.value.toInt()).dp,
         animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
         label = "atlas-sidebar-width",
     )
@@ -940,12 +937,11 @@ fun MainShell(
                 .background(MaterialTheme.colorScheme.background),
         ) {
         val showRail = useRail
-        val sidebarStartInset = if (layoutDirection == LayoutDirection.Ltr) {
+        val startSafeInset = if (layoutDirection == LayoutDirection.Ltr) {
             padding.calculateLeftPadding(layoutDirection)
         } else {
             padding.calculateRightPadding(layoutDirection)
         }
-        val sidebarEdgeOffset = if (layoutDirection == LayoutDirection.Ltr) -sidebarStartInset else sidebarStartInset
         val sidebarTopInset = TabletNavigationLayout.sidebarContentTopInsetDp(safeTopInset)
         val sidebarBottomInset = padding.calculateBottomPadding()
         val sidebarHeight = (shellMaxHeight - sidebarTopInset - sidebarBottomInset).coerceAtLeast(0.dp)
@@ -955,18 +951,16 @@ fun MainShell(
             Surface(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = sidebarEdgeOffset)
-                    .width(sidebarWidth + sidebarStartInset)
+                    .width(sidebarWidth + startSafeInset)
                     .requiredHeight(sidebarBackgroundHeight),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {}
             Surface(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = sidebarEdgeOffset, y = sidebarTopInset)
-                    .width(sidebarWidth + sidebarStartInset)
+                    .align(Alignment.TopStart)
+                    .offset(y = sidebarTopInset)
+                    .width(sidebarWidth + startSafeInset)
                     .height(sidebarHeight),
-
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 tonalElevation = 1.dp,
             ) {
@@ -981,8 +975,6 @@ fun MainShell(
                     expanded = sidebarExpanded,
                     onOpenDataStorageManager = openDataCacheManager,
                     dataStorageSelected = showDataCacheManagerDialog,
-                    canCollapse = sidebarCanExpand,
-                    onToggleCollapse = { onSidebarCollapsedChange(!sidebarCollapsed) },
                     onNavigate = switchTab,
                     onOpenNotifications = openNotificationsForLayout,
                     onRequestSignOut = { showSidebarSignOutConfirmation = true },
@@ -996,8 +988,8 @@ fun MainShell(
             VerticalDivider(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = sidebarEdgeOffset)
-                    .padding(start = sidebarWidth - 1.dp)
+                    .padding(start = sidebarWidth + startSafeInset - 1.dp)
+                    .width(1.dp)
                     .fillMaxHeight(),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )

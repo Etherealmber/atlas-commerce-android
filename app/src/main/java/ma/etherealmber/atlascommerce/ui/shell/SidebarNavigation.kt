@@ -55,9 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -75,32 +72,9 @@ import ma.etherealmber.atlascommerce.ui.i18n.atlasText
 @Composable
 internal fun AtlasSidebarBrand(
     expanded: Boolean,
-    canCollapse: Boolean,
-    onToggleCollapse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val motionEnabled = LocalAtlasAnimationsEnabled.current
-    val toggleDescription = atlasText(
-        if (expanded) "Appuyez deux fois pour réduire la navigation" else "Appuyez deux fois pour développer la navigation",
-        if (expanded) "Double-tap to collapse navigation" else "Double-tap to expand navigation",
-        if (expanded) "انقر مرتين لطيّ التنقل" else "انقر مرتين لتوسيع التنقل",
-    )
-    val accessibilityActionLabel = atlasText(
-        if (expanded) "Réduire la navigation" else "Développer la navigation",
-        if (expanded) "Collapse navigation" else "Expand navigation",
-        if (expanded) "طيّ شريط التنقل" else "توسيع شريط التنقل",
-    )
-    val rowModifier = if (canCollapse) {
-        modifier
-            .atlasDoubleTapOnly(onToggleCollapse)
-            .semantics {
-                contentDescription = toggleDescription
-                customActions = listOf(CustomAccessibilityAction(accessibilityActionLabel) {
-                    onToggleCollapse()
-                    true
-                })
-            }
-    } else modifier.semantics { contentDescription = "Atlas Commerce" }
     val lockupAlpha by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (motionEnabled) tween(300) else tween(0),
@@ -112,7 +86,7 @@ internal fun AtlasSidebarBrand(
         label = "sidebar-mark-alpha",
     )
     Row(
-        modifier = rowModifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
+        modifier = modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -124,6 +98,7 @@ internal fun AtlasSidebarBrand(
                     .graphicsLayer { alpha = lockupAlpha },
                 height = 46.dp,
                 tint = MaterialTheme.colorScheme.onSurface,
+                interactive = false,
                 morphKey = expanded,
                 contentDescription = "Atlas Commerce",
             )
@@ -133,6 +108,7 @@ internal fun AtlasSidebarBrand(
                 height = if (expanded) 30.dp else 24.dp,
                 tint = MaterialTheme.colorScheme.onSurface,
                 markOnly = true,
+                interactive = false,
                 morphKey = expanded,
                 contentDescription = "Atlas Commerce",
             )
@@ -152,8 +128,6 @@ internal fun AtlasSidebarContent(
     expanded: Boolean,
     onOpenDataStorageManager: () -> Unit,
     dataStorageSelected: Boolean,
-    canCollapse: Boolean,
-    onToggleCollapse: () -> Unit,
     onNavigate: (MainTab) -> Unit,
     onOpenNotifications: () -> Unit,
     onRequestSignOut: () -> Unit,
@@ -173,11 +147,7 @@ internal fun AtlasSidebarContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (showBrand) {
-            AtlasSidebarBrand(
-                expanded = expanded,
-                canCollapse = canCollapse,
-                onToggleCollapse = onToggleCollapse,
-            )
+            AtlasSidebarBrand(expanded = expanded)
         }
 
         Column(

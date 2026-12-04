@@ -510,12 +510,8 @@ private fun AtlasGate(
 
     val loadingBackend = !serverLoaded
     val activeUser = (session as? SessionState.Active)?.user
-    val windowWidthDp = LocalConfiguration.current.screenWidthDp
     var savedShellTab by rememberSaveable(activeUser?.scopeIdentity) { mutableStateOf<String?>(null) }
     var savedLastBottomTab by rememberSaveable(activeUser?.scopeIdentity) { mutableStateOf<String?>(null) }
-    var sidebarCollapsed by rememberSaveable(activeUser?.scopeIdentity) {
-        mutableStateOf(windowWidthDp >= 600)
-    }
 
     val baseStage = when {
         !bootSplashFinished || loadingBackend -> RootStage.SPLASH
@@ -684,8 +680,6 @@ private fun AtlasGate(
                                 },
                                 lastBottomTabOverride = savedLastBottomTab,
                                 onLastBottomTabChange = { savedLastBottomTab = it },
-                                sidebarCollapsed = sidebarCollapsed,
-                                onSidebarCollapsedChange = { sidebarCollapsed = it },
                                 isForeground = overlay == null,
                                 externalTabRequest = requestedTab,
                                 onExternalTabHandled = { requestedTab = null },
@@ -747,7 +741,6 @@ private fun AtlasGate(
             val overlaySidebarWidth = if (baseStage == RootStage.SHELL && activeUser != null) {
                 TabletNavigationLayout.sidebarWidthDp(
                     windowWidthDp = LocalConfiguration.current.screenWidthDp,
-                    collapsed = sidebarCollapsed,
                 ).dp
             } else 0.dp
             AnimatedVisibility(

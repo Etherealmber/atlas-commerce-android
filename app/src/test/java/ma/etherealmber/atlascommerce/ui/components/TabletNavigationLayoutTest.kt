@@ -8,12 +8,12 @@ import org.junit.Test
 
 class TabletNavigationLayoutTest {
     @Test
-    fun `sidebar width matches the shell breakpoints`() {
-        assertEquals(0, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 599, collapsed = false))
-        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 600, collapsed = false))
-        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 839, collapsed = false))
-        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 840, collapsed = false))
-        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 1200, collapsed = true))
+    fun `sidebar width follows breakpoints without a user collapse control`() {
+        assertEquals(0, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 599))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 600))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 839))
+        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 840))
+        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 1200))
     }
 
     @Test

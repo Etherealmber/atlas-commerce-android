@@ -393,11 +393,12 @@ class AppUpdateManagerTest {
             throw HttpException(
                 Response.error<String>(
                     503,
-                    "upstream internal stack trace".toResponseBody("text/plain".toMediaType()),
+                    """{"success":false,"code":"DEMO_SERVER_ERROR","error":"upstream internal stack trace"}"""
+                        .toResponseBody("application/json".toMediaType()),
                 ),
             )
         } as ApiResult.Failure
-        assertEquals("HTTP_503", serverFailure.code)
+        assertEquals("DEMO_SERVER_ERROR", serverFailure.code)
         assertEquals(
             "Service temporairement indisponible (503) — vérifiez l'état de votre serveur Atlas Commerce Web.",
             serverFailure.message,
