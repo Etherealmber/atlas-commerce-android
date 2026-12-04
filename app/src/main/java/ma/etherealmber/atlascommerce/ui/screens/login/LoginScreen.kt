@@ -246,10 +246,10 @@ private fun LoginScreenContent(
         val loginLockupHeight = if (maxWidth < 420.dp) 56.dp else 72.dp
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val compact = maxWidth < 600.dp || maxHeight < 640.dp || keyboardVisible
-        val heroHeight = if (tabletLayout) {
-            if (keyboardVisible) 82.dp else 96.dp
-        } else {
-            64.dp
+        val heroHeight = when {
+            keyboardVisible || maxHeight < 640.dp -> 56.dp
+            tabletLayout -> 88.dp
+            else -> 64.dp
         }
 
         Column(
@@ -274,12 +274,17 @@ private fun LoginScreenContent(
                     .height(heroHeight),
             )
 
-            val tabletCard = Color(0xFF18181B)
-            val loginCardScheme = if (tabletLayout) {
+            val tabletCardDark = tabletLayout && LocalAtlasDarkTheme.current
+            val tabletCard = if (tabletCardDark) Color(0xFF18181B) else MaterialTheme.colorScheme.surface
+            val loginCardScheme = if (tabletCardDark) {
                 MaterialTheme.colorScheme.copy(
                     background = tabletCard,
                     surface = tabletCard,
                     surfaceVariant = Color(0xFF27272A),
+                    primary = Color(0xFFF4F4F5),
+                    onPrimary = Color(0xFF0A0A0A),
+                    primaryContainer = Color(0xFF27272A),
+                    onPrimaryContainer = Color.White,
                     onBackground = Color.White,
                     onSurface = Color.White,
                     onSurfaceVariant = Color(0xFFD4D4D8),
@@ -316,10 +321,10 @@ private fun LoginScreenContent(
                     if (tabletLayout) {
                         AtlasAnimatedBrand(
                             height = loginLockupHeight,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             onClick = {},
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
                     }
                 val welcomeTitle = when {
                     state.step == LoginViewModel.Step.OTP -> atlasText("Vérification", "Verification", "التحقق")
@@ -359,7 +364,7 @@ private fun LoginScreenContent(
                     TextButton(
                         onClick = { switchAccount() },
                         enabled = !state.loading,
-                        modifier = Modifier.height(40.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
                     ) {
                         Text(atlasText("Se connecter avec un autre compte", "Sign in with another account", "تسجيل الدخول بحساب آخر"))
                     }

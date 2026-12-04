@@ -58,6 +58,28 @@ class TabletNavigationLayoutTest {
     }
 
     @Test
+    fun `only tablet pages with a pinned toolbar use scaffold top inset`() {
+        assertTrue(
+            TabletNavigationLayout.shouldUseScaffoldContentTopInset(
+                isTablet = true,
+                hasPinnedTopBar = true,
+            ),
+        )
+        assertFalse(
+            TabletNavigationLayout.shouldUseScaffoldContentTopInset(
+                isTablet = true,
+                hasPinnedTopBar = false,
+            ),
+        )
+        assertFalse(
+            TabletNavigationLayout.shouldUseScaffoldContentTopInset(
+                isTablet = false,
+                hasPinnedTopBar = true,
+            ),
+        )
+    }
+
+    @Test
     fun `notification enable prompt is suppressed after dismissal or permission grant`() {
         assertTrue(shouldShowNotificationEnablePrompt(notificationsEnabled = false, dismissed = false))
         assertFalse(shouldShowNotificationEnablePrompt(notificationsEnabled = false, dismissed = true))

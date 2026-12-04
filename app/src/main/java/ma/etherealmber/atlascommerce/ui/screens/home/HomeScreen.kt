@@ -517,7 +517,26 @@ private fun HomeContent(
             item { AtlasOfflineBanner() }
         }
 
-        // Primary role-gated action bar
+        // Treasury is restricted to Owner/Admin; other roles get operational stock data only.
+        item {
+            AtlasEntrance(delayMillis = 0) {
+                if (canDisplayFinance) {
+                    BalanceHero(
+                        balance = dashboard.currentBalance,
+                        stockValue = dashboard.stockValue,
+                        receivable = dashboard.unpaidSales.total,
+                        currency = state.currency,
+                    )
+                } else {
+                    OperationsHero(
+                        productCount = dashboard.productCount,
+                        lowStockCount = dashboard.lowStockCount,
+                    )
+                }
+            }
+        }
+
+        // Keep primary actions directly beneath the cash-balance/operations hero.
         item {
             AtlasEntrance(delayMillis = 45) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -541,25 +560,6 @@ private fun HomeContent(
                         onClick = onOpenProducts,
                         modifier = Modifier.weight(1f),
                         icon = Icons.Outlined.Inventory2,
-                    )
-                }
-            }
-        }
-
-        // Treasury is restricted to Owner/Admin; other roles get operational stock data only.
-        item {
-            AtlasEntrance(delayMillis = 0) {
-                if (canDisplayFinance) {
-                    BalanceHero(
-                        balance = dashboard.currentBalance,
-                        stockValue = dashboard.stockValue,
-                        receivable = dashboard.unpaidSales.total,
-                        currency = state.currency,
-                    )
-                } else {
-                    OperationsHero(
-                        productCount = dashboard.productCount,
-                        lowStockCount = dashboard.lowStockCount,
                     )
                 }
             }

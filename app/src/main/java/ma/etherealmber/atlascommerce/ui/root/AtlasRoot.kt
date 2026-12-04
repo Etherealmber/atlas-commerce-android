@@ -74,7 +74,6 @@ import ma.etherealmber.atlascommerce.ui.components.AppUpdateBanner
 import ma.etherealmber.atlascommerce.ui.components.AtlasSplash
 import ma.etherealmber.atlascommerce.ui.components.AtlasPageTransition
 import ma.etherealmber.atlascommerce.ui.components.TabletNavigationLayout
-import ma.etherealmber.atlascommerce.ui.components.AtlasWelcomeOnboardingScreen
 import ma.etherealmber.atlascommerce.ui.components.AtlasMobileWelcomeScreen
 import ma.etherealmber.atlascommerce.ui.components.AtlasMobileTourOverlay
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
@@ -127,11 +126,10 @@ private enum class RootStage(val rank: Int) {
     SPLASH(0),
     RESTORE_SESSION(1),
     SERVER_SETUP(2),
-    ONBOARDING(3),
-    MANDATORY_UPDATE(4),
-    LOGIN(5),
-    MOBILE_WELCOME(6),
-    SHELL(7),
+    MANDATORY_UPDATE(3),
+    LOGIN(4),
+    MOBILE_WELCOME(5),
+    SHELL(6),
 }
 
 /**
@@ -305,16 +303,11 @@ private fun AtlasGate(
     val session by viewModel.session.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
     val serverLoaded by viewModel.serverLoaded.collectAsStateWithLifecycle()
-    val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
     val mobileWelcomeCompleted by viewModel.mobileWelcomeCompleted.collectAsStateWithLifecycle()
     val mobileWelcomeStep by viewModel.mobileWelcomeStep.collectAsStateWithLifecycle()
     val mobileOnboarding by viewModel.mobileOnboardingState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val densityMode by viewModel.densityMode.collectAsStateWithLifecycle()
-    val crashReportsAvailable by viewModel.automaticCrashReportsAvailable.collectAsStateWithLifecycle()
-    val crashReportsAvailabilityChecked by viewModel.crashReportsAvailabilityChecked.collectAsStateWithLifecycle()
-    val crashReportsEnabled by viewModel.automaticCrashReportsEnabled.collectAsStateWithLifecycle()
     val defaultStartTab by viewModel.defaultStartTab.collectAsStateWithLifecycle()
     val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsStateWithLifecycle()
     val allSavedAccounts by viewModel.allSavedAccounts.collectAsStateWithLifecycle()
@@ -528,11 +521,11 @@ private fun AtlasGate(
         !bootSplashFinished || loadingBackend -> RootStage.SPLASH
         session is SessionState.Loading || session is SessionState.Restoring ||
             session is SessionState.RestoreUnavailable -> RootStage.RESTORE_SESSION
-        // Fresh installs select the backend before onboarding or login; a saved
-        // selection is reused for every later sign-in unless the user switches it.
+        // Fresh installs select the backend before sign-in; a saved selection is
+        // reused for later sign-ins unless the user switches it.
         server == null && session !is SessionState.Active -> RootStage.SERVER_SETUP
         mandatoryBlocking -> RootStage.MANDATORY_UPDATE
-        !onboardingDone -> RootStage.ONBOARDING
+        // Keep the current login as the only pre-authentication welcome screen.
         session is SessionState.SignedOut -> RootStage.LOGIN
         activeUser != null && !mobileWelcomeCompleted -> RootStage.MOBILE_WELCOME
         activeUser != null -> RootStage.SHELL
@@ -608,20 +601,6 @@ private fun AtlasGate(
                             }
                         }
                     }
-
-                    RootStage.ONBOARDING -> AtlasWelcomeOnboardingScreen(
-                        isLoggedIn = activeUser != null,
-                        themeMode = themeMode,
-                        densityMode = densityMode,
-                        crashReportsAvailable = crashReportsAvailable,
-                        crashReportsAvailabilityChecked = crashReportsAvailabilityChecked,
-                        crashReportsEnabled = crashReportsEnabled,
-                        updateState = updateState,
-                        onCheckUpdates = { viewModel.checkForUpdate(manual = true) },
-                        onThemeSelected = viewModel::setThemeMode,
-                        onApplySetup = viewModel::completeWelcomeSetup,
-                        onComplete = { viewModel.completeOnboarding() },
-                    )
 
                     RootStage.MOBILE_WELCOME -> AtlasMobileWelcomeScreen(
                         themeMode = themeMode,
@@ -772,7 +751,7 @@ private fun AtlasGate(
                 ).dp
             } else 0.dp
             AnimatedVisibility(
-                visible = bootSplashFinished && onboardingDone && !loadingBackend && overlay != null,
+                visible = bootSplashFinished && !loadingBackend && overlay != null,
                 enter = slideInHorizontally(initialOffsetX = { it / 6 }) + fadeIn(),
                 exit = slideOutHorizontally(targetOffsetX = { it / 6 }) + fadeOut(),
                 modifier = Modifier.fillMaxSize(),
@@ -819,7 +798,7 @@ private fun AtlasGate(
                 pendingQrToken = null
             }
 
-            if (bootSplashFinished && onboardingDone && serverLoaded && !mandatoryBlocking) {
+            if (bootSplashFinished && serverLoaded && !mandatoryBlocking) {
                 val agentIsForeground = baseStage == RootStage.SHELL && overlay == null && savedShellTab == MainTab.AGENT.name
                 val allowOptionalReleaseNotes = activeUser == null || (mobileWelcomeCompleted && mobileOnboarding.status != "pending")
                 if (allowOptionalReleaseNotes && !agentIsForeground && (baseStage != RootStage.SHELL || overlay != null) &&
