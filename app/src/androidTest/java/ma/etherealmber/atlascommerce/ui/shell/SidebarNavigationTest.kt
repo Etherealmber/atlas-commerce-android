@@ -28,7 +28,7 @@ class SidebarNavigationTest {
     val compose = createComposeRule()
 
     @Test
-    fun collapseControlIgnoresSingleTap() {
+    fun logoSingleTapDoesNotCollapseTheSidebar() {
         val toggleCount = AtomicInteger()
         var expanded by mutableStateOf(true)
         compose.setContent {
@@ -56,7 +56,7 @@ class SidebarNavigationTest {
     }
 
     @Test
-    fun collapseControlTogglesOnDoubleTapAndKeepsAtlasMarkVisible() {
+    fun logoDoubleTapTogglesTheSidebarAndKeepsAtlasMarkVisible() {
         val toggleCount = AtomicInteger()
         var expanded by mutableStateOf(true)
         compose.setContent {

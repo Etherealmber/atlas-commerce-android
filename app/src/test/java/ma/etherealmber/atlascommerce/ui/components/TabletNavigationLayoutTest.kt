@@ -1,5 +1,6 @@
 package ma.etherealmber.atlascommerce.ui.components
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,6 +76,41 @@ class TabletNavigationLayoutTest {
             TabletNavigationLayout.shouldUseScaffoldContentTopInset(
                 isTablet = false,
                 hasPinnedTopBar = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `pinned toolbar inset applies to page content but not sidebar`() {
+        val statusBarInset = 24.dp
+        val pinnedToolbarInset = 80.dp
+
+        assertEquals(
+            pinnedToolbarInset,
+            TabletNavigationLayout.pageContentTopInsetDp(
+                isTablet = true,
+                hasPinnedTopBar = true,
+                safeTopInset = statusBarInset,
+                scaffoldTopInset = pinnedToolbarInset,
+            ),
+        )
+        assertEquals(statusBarInset, TabletNavigationLayout.sidebarContentTopInsetDp(statusBarInset))
+        assertEquals(
+            statusBarInset,
+            TabletNavigationLayout.pageContentTopInsetDp(
+                isTablet = true,
+                hasPinnedTopBar = false,
+                safeTopInset = statusBarInset,
+                scaffoldTopInset = pinnedToolbarInset,
+            ),
+        )
+        assertEquals(
+            statusBarInset,
+            TabletNavigationLayout.pageContentTopInsetDp(
+                isTablet = false,
+                hasPinnedTopBar = true,
+                safeTopInset = statusBarInset,
+                scaffoldTopInset = pinnedToolbarInset,
             ),
         )
     }

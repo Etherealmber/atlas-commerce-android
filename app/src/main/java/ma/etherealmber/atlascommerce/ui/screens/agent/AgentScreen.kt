@@ -389,7 +389,7 @@ fun AgentScreen(
             "Preparing your answer…",
             "جارٍ إعداد إجابتك…",
         )
-        else -> atlasText("Atlas Agent réfléchit…", "Atlas Agent is thinking…", "مساعد Atlas يفكر…")
+        else -> atlasText("Réflexion en cours…", "Thinking…", "جارٍ التفكير…")
     }
     val agentElapsedLabel = if (agentLoadingSeconds >= 3) {
         atlasText("${agentLoadingSeconds}s", "${agentLoadingSeconds}s", "${agentLoadingSeconds} ث")
@@ -697,11 +697,7 @@ fun AgentScreen(
                         top = density.cardMargin + LocalAtlasFloatingTopBarPadding.current,
                         // Leave enough scroll room for the floating composer, while letting
                         // older content continue underneath its translucent rounded edges.
-                        bottom = when {
-                            !composerVisible -> 16.dp
-                            showThinkingIndicator -> composerClearance + 64.dp
-                            else -> composerClearance
-                        },
+                        bottom = if (composerVisible) composerClearance else 16.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(density.itemGap),
                 ) {
@@ -852,6 +848,15 @@ fun AgentScreen(
                         }
                     }
 
+                    if (showThinkingIndicator) {
+                        item(key = "agent_working_status") {
+                            AgentTypingIndicator(
+                                label = agentLoadingLabel,
+                                elapsedLabel = agentElapsedLabel,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                     if (!state.error.isNullOrBlank()) {
                         item(key = "agent_err") {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -945,17 +950,6 @@ fun AgentScreen(
                         }
                     }
 
-                }
-                if (showThinkingIndicator) {
-                    AgentTypingIndicator(
-                        label = agentLoadingLabel,
-                        elapsedLabel = agentElapsedLabel,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(horizontal = if (isTabletLayout) 0.dp else 10.dp)
-                            .padding(top = 8.dp, bottom = composerClearance + 8.dp),
-                    )
                 }
                 if (!showThinkingIndicator && userScrolledUp && conversationListState.canScrollForward && state.messages.isNotEmpty()) {
                     SmallFloatingActionButton(
@@ -2043,52 +2037,53 @@ internal fun AgentStartupLoadingCard() {
 }
 
 @Composable
-private fun AgentShimmerLines(modifier: Modifier = Modifier) {
-    AtlasShimmer {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            AtlasSkeletonBlock(Modifier.fillMaxWidth().height(7.dp), RoundedCornerShape(8.dp))
-            AtlasSkeletonBlock(Modifier.fillMaxWidth(0.76f).height(7.dp), RoundedCornerShape(8.dp))
-            AtlasSkeletonBlock(Modifier.fillMaxWidth(0.52f).height(7.dp), RoundedCornerShape(8.dp))
-        }
-    }
-}
-
-@Composable
 private fun AgentTypingIndicator(
     label: String,
     elapsedLabel: String?,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    AtlasCard(
         modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 4.dp,
-        shadowElevation = 9.dp,
+        padding = 12.dp,
+        animateSize = false,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AtlasAgentMascot(Modifier.size(30.dp), isThinking = true)
-            Spacer(Modifier.width(12.dp))
-            AgentShimmerLines(Modifier.width(112.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = label,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AtlasAgentMascot(Modifier.size(26.dp), isThinking = true)
+            Spacer(Modifier.width(10.dp))
+            Column(
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (elapsedLabel != null) {
-                Spacer(Modifier.width(10.dp))
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = elapsedLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = atlasText("Atlas Agent", "Atlas Agent", "مساعد Atlas"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AtlasTypingDots()
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (elapsedLabel != null) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Text(
+                        text = elapsedLabel,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

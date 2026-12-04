@@ -388,6 +388,21 @@ class AppUpdateManagerTest {
         } as ApiResult.Failure
         assertEquals("APP_UPDATE_REQUIRED", updateRequired.code)
         assertEquals("Une mise à jour est requise pour continuer. Téléchargez la dernière version.", updateRequired.message)
+
+        val serverFailure = runner.envelope<String> {
+            throw HttpException(
+                Response.error<String>(
+                    503,
+                    "upstream internal stack trace".toResponseBody("text/plain".toMediaType()),
+                ),
+            )
+        } as ApiResult.Failure
+        assertEquals("HTTP_503", serverFailure.code)
+        assertEquals(
+            "Service temporairement indisponible (503) — vérifiez l'état de votre serveur Atlas Commerce Web.",
+            serverFailure.message,
+        )
+        assertFalse(serverFailure.message.contains("stack trace"))
     }
 
     @Test

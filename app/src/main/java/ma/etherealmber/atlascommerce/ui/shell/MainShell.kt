@@ -210,6 +210,7 @@ internal fun MainTab.localizedLabel(): String = when (this) {
 
 private val BackStackTabs = setOf(MainTab.AGENT, MainTab.SALE, MainTab.PROFILE, MainTab.SETTINGS, MainTab.NOTIFICATIONS, MainTab.CLIENTS)
 private val FloatingDockTabs = setOf(MainTab.HOME, MainTab.PRODUCTS, MainTab.SCAN, MainTab.BALANCE, MainTab.EMPLOYEES)
+private val TabletShellTopBarTabs = setOf(MainTab.AGENT, MainTab.SCAN, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS)
 
 @Composable
 fun MainShell(
@@ -500,13 +501,7 @@ fun MainShell(
         )
     }
 
-    val tabletTopBarDestination = tab in setOf(
-        MainTab.AGENT,
-        MainTab.SCAN,
-        MainTab.SALE,
-        MainTab.NOTIFICATIONS,
-        MainTab.CLIENTS,
-    )
+    val tabletTopBarDestination = tab in TabletShellTopBarTabs
     val showShellTopBar = TabletNavigationLayout.shouldShowShellTopBar(
         isTablet = useRail,
         isForeground = isForeground,
@@ -932,26 +927,16 @@ fun MainShell(
     ) { padding ->
         val layoutDirection = LocalLayoutDirection.current
         val safeTopInset = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-        val contentTopInset = if (
-            TabletNavigationLayout.shouldUseScaffoldContentTopInset(
-                isTablet = useRail,
-                hasPinnedTopBar = shellTopBarVisible,
-            )
-        ) {
-            padding.calculateTopPadding()
-        } else {
-            safeTopInset
-        }
+        val contentTopInset = TabletNavigationLayout.pageContentTopInsetDp(
+            isTablet = useRail,
+            hasPinnedTopBar = shellTopBarVisible,
+            safeTopInset = safeTopInset,
+            scaffoldTopInset = padding.calculateTopPadding(),
+        )
         Box(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(floatingBarScrollConnection)
-                .padding(
-                    start = padding.calculateLeftPadding(layoutDirection),
-                    top = contentTopInset,
-                    end = padding.calculateRightPadding(layoutDirection),
-                    bottom = padding.calculateBottomPadding(),
-                )
                 .background(MaterialTheme.colorScheme.background),
         ) {
         val showRail = useRail
@@ -961,18 +946,16 @@ fun MainShell(
             padding.calculateRightPadding(layoutDirection)
         }
         val sidebarEdgeOffset = if (layoutDirection == LayoutDirection.Ltr) -sidebarStartInset else sidebarStartInset
-        val sidebarTopInset = safeTopInset
+        val sidebarTopInset = TabletNavigationLayout.sidebarContentTopInsetDp(safeTopInset)
         val sidebarBottomInset = padding.calculateBottomPadding()
-        val sidebarContentTopLift = if (useRail && showShellTopBar) sidebarTopInset else 0.dp
-        val sidebarHeight = (shellMaxHeight - sidebarBottomInset).coerceAtLeast(0.dp)
+        val sidebarHeight = (shellMaxHeight - sidebarTopInset - sidebarBottomInset).coerceAtLeast(0.dp)
         val sidebarBackgroundHeight = shellMaxHeight
         if (showRail) {
-            // Extend the rail surface behind the top bar. On tablet destinations with
-            // a top bar, lift the contents into its transparent sidebar region as well.
+            // The rail is shell chrome: its surface fills the window and never moves with a page toolbar.
             Surface(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = sidebarEdgeOffset, y = -sidebarTopInset)
+                    .offset(x = sidebarEdgeOffset)
                     .width(sidebarWidth + sidebarStartInset)
                     .requiredHeight(sidebarBackgroundHeight),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -980,9 +963,10 @@ fun MainShell(
             Surface(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = sidebarEdgeOffset, y = -sidebarContentTopLift)
+                    .offset(x = sidebarEdgeOffset, y = sidebarTopInset)
                     .width(sidebarWidth + sidebarStartInset)
-                    .height(sidebarHeight + sidebarContentTopLift),
+                    .height(sidebarHeight),
+
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 tonalElevation = 1.dp,
             ) {
@@ -1032,6 +1016,12 @@ fun MainShell(
             // screens add end content-padding so their final items can still scroll clear of it.
             modifier = Modifier
                 .fillMaxSize()
+                .padding(
+                    start = padding.calculateLeftPadding(layoutDirection),
+                    top = contentTopInset,
+                    end = padding.calculateRightPadding(layoutDirection),
+                    bottom = padding.calculateBottomPadding(),
+                )
                 .padding(start = if (showRail) sidebarWidth else 0.dp),
         ) { currentPage ->
             val currentTab = currentPage.tab
@@ -1043,7 +1033,7 @@ fun MainShell(
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Column(Modifier.widthIn(max = if (useRail) 1440.dp else 840.dp).fillMaxSize()) {
-                    if (useRail && !currentPage.isDataStorage && currentTab != MainTab.NOTIFICATIONS && currentTab != MainTab.AGENT && !releaseHistorySubpageActive) {
+                    if (useRail && !currentPage.isDataStorage && currentTab !in TabletShellTopBarTabs && !releaseHistorySubpageActive) {
                         Text(
                             currentTab.localizedLabel(),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),

@@ -177,7 +177,7 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
                 payload.message,
                 defaultMessage(status),
             )
-            status in 500..599 -> "Une erreur du service est survenue. Réessayez plus tard."
+            status in 500..599 -> defaultMessage(status)
             else -> (payload?.error ?: payload?.message ?: defaultMessage(status)).take(240)
         }
         return ApiResult.Failure(
