@@ -60,7 +60,9 @@ class AgentConversationStateTest {
     fun productionAckConfirmsOnlyVersionedExpectedStorageAndReceiptModeRequiresExactId() {
         val productionAck = AgentThreadWriteAckDto(id = "thread-a", version = "opaque:7", storage = "supabase")
         assertEquals(true, agentWriteAckMatches("thread-a", "supabase", null, productionAck))
-        assertEquals(false, agentWriteAckMatches("thread-a", "r2", null, productionAck))
+        assertEquals(false, agentWriteAckMatches("thread-a", "supabase-preview", null, productionAck))
+        val legacyR2Ack = AgentThreadWriteAckDto(id = "thread-a", version = "etag:7", storage = "r2")
+        assertEquals(false, agentWriteAckMatches("thread-a", "r2", null, legacyR2Ack))
         assertEquals(false, agentWriteAckMatches("thread-a", "supabase", null, null))
 
         val previewAck = AgentThreadWriteAckDto(

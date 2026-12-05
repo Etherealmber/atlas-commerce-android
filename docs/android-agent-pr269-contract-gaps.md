@@ -1,8 +1,9 @@
-# Android Agent: Supabase history contract in atlas-commerce PR #269
+# Android Agent: Supabase history contract in atlas-commerce
 
 **Reviewed:** 2026-10-21 (session date)
-**Worker PR #269 head inspected:** `fcd184f54c4e69af778e27d8214ac9420ed8e290`
-**Scope:** source/tag inspection and mocked Worker tests only. No live Worker, Supabase project, production credentials, deployment, migration, or old-conversation import was used.
+**Website main inspected:** `dd319495c624ab83d9a2cbeb3cd213b3c04ad459` (`worker/lib/agentSupabaseDraft.ts`, `worker/routes/admin.ts`, `wrangler.jsonc`, and the history-capability tests)
+**Contract origin:** website PR #269
+**Scope:** source/config/test inspection and mocked Worker tests only. No live Worker, Supabase project, production credentials, deployment, migration, or old-conversation import was used.
 
 ## Android 1.9.0 compatibility target
 
@@ -10,9 +11,9 @@ The goal is to make the upcoming Android **1.9.0** work with the current Supabas
 
 This checkout's current `app/build.gradle.kts` still declares `versionName` `1.8.2`; the 1.9.0 candidate/tag/APK is not present here. The Agent changes have not compiled or passed tests, so **1.9.0 compatibility remains unverified**. The release candidate must build and pass the checks below before it is called compatible. The production contract is usable without operation receipts: production writes omit `operation_id`, use versioned PUT acknowledgements, and preserve an unresolved encrypted operation after a lost acknowledgement rather than pretending it succeeded. Receipt replay remains preview-only.
 
-## Current PR #269 Worker contract
+## Current website Worker contract
 
-- `/api/assist/status` returns `data.agent_history` with `storage`, `version_type`, `require_expected_version`, `retention_days`, `image_api`, and `physical_cleanup`. For normal production-configured Supabase mode, it reports `storage: "supabase"`, string versions, required expected versions, 30-day retention, `image_api: "unavailable"`, and asynchronous physical cleanup. It omits `operation_receipts` in production. R2 reports `storage: "r2"` and does not require expected versions.
+- `/api/assist/status` returns `data.agent_history` with `storage`, `version_type`, `require_expected_version`, `retention_days`, `image_api`, and `physical_cleanup`. The website repository's checked-in production config selects Supabase for Agent conversation snapshots and transcripts; when ready, the Worker contract reports `storage: "supabase"`, string versions, required expected versions, 30-day retention, and no production `operation_receipts`. Legacy/unselected or demo paths may still advertise `storage: "r2"`; Android must fail closed for those and never fall back to R2. The website separately configures encrypted Agent image objects on R2 beta, which is not Android thread history.
 - The isolated storage preview reports `storage: "supabase-preview"`. It advertises `operation_receipts: "preview-v1"` only when `useAgentReceiptsPreview` is enabled by the isolated preview environment and its explicit receipt flag. Production does not enable that route/protocol. Preview image capability is marked experimental; the Android client does not implement its upload/reference/retention/cleanup lifecycle.
 - `GET /api/admin/agent/threads` returns summaries in `data`; Supabase metadata includes `storage`. `GET /:id` returns `{data: {title, messages, updated_at}, meta: {version, storage}}`; an empty/tombstoned ID has `meta.empty: true` and `meta.version: null`.
 - Supabase `PUT /:id` requires `expected_version` to be present. `null` is create-only and a returned string version is used for later conditional updates. Success data includes `{id, title, storage, version}`; stale/closed writes return `AGENT_THREAD_CONFLICT` (409). Current server-generated versions are decimal strings with a positive-integer regex, although Android treats them as opaque strings and never parses/increments them.
@@ -22,7 +23,7 @@ This checkout's current `app/build.gradle.kts` still declares `versionName` `1.8
 
 ## Android behavior implemented on this branch
 
-- Parses the PR's capability field names. History endpoints are enabled only when storage is recognized as `supabase` or `supabase-preview`, `version_type` is `string`, and `require_expected_version` is true. Omitted `agent_history`, incomplete fields, and R2 fail closed.
+- Parses the Worker's capability field names. History endpoints are enabled only when storage is recognized as `supabase` or `supabase-preview`, `version_type` is `string`, and `require_expected_version` is true. Omitted `agent_history`, incomplete fields, and legacy R2 fail closed.
 - Uses opaque version strings and explicit JSON `expected_version: null` for create-only. On production Supabase without receipt advertisement, it omits `operation_id`; it accepts only a successful PUT envelope with matching thread ID, negotiated storage, and a nonblank returned version as confirmation. Subsequent updates use that returned version.
 - The optional replay path is enabled only for the exact advertised `supabase-preview` + `operation_receipts: "preview-v1"` combination. It uses the operation-receipt GET, and may replay only the same stored operation ID and exact original CAS snapshot after a receipt-not-found response. It never retries a conflict.
 - If a production write acknowledgement is lost, no detail read or matching-text comparison is used to infer success. The encrypted operation remains pending, same-thread writes/chat are blocked, and the user can copy its text or save it as a separate thread after a confirmed versioned write. Confirmation markers do not delete the encrypted original operation file.
@@ -34,7 +35,7 @@ This checkout's current `app/build.gradle.kts` still declares `versionName` `1.8
 1. Production has no durable operation-receipt endpoint. After a lost production PUT acknowledgement, Android must retain the pending operation and cannot safely reconcile it automatically or claim it was saved. The safe recovery is a separately acknowledged copy or manual transcript copy, not an overwrite.
 2. PR preview receipts are experimental and gated to the isolated environment; they are not production support and must not be enabled based on the preview fields or tests.
 3. Android 1.9.0 is the only client release in scope. Its exact source/tag/signed APK has not been validated from this checkout; do not claim it works until the actual 1.9.0 candidate passes the focused and full checks.
-4. The PR's client-facing contract should clarify opaque-version semantics despite its current numeric-string generator/validator, plus stale/deleted/expired and CAS rules.
+4. The Worker client-facing contract should clarify opaque-version semantics despite its current numeric-string generator/validator, plus stale/deleted/expired and CAS rules.
 5. Chat request/stream completion has no demonstrated production operation receipt covering the model turn, transcript append, and assistant snapshot as one recoverable client operation. Streaming disconnects may leave a user turn in the transcript without a confirmed Android reply. Do not blindly resubmit such a turn; this needs a defined server/client reconciliation contract.
 6. Android image/document persistence is unsupported. Preview image routes are experimental, production advertises no image API, and Android has not integrated upload references, authorization, expiry, or cleanup.
 7. Thread payload limits are 500 messages and 1.5 MB serialized payload. Android sends the full snapshot; this limit needs an explicit UX/recovery path if reached.
@@ -48,9 +49,9 @@ This checkout's current `app/build.gradle.kts` still declares `versionName` `1.8
 4. Once the actual 1.9.0 candidate passes these checks and the production Worker advertises supported Supabase history, enable the intended production configuration for this release. Monitor conflicts, pending unresolved writes, and history errors; keep rollback from discarding encrypted pending snapshots or old R2 data.
 5. No production enablement, deployment, old-history import, or pending-data deletion occurred during this work.
 
-## Isolated PR tests run
+## Earlier isolated PR #269 tests
 
-Fetched PR #269 head `fcd184f54c4e69af778e27d8214ac9420ed8e290` to `/tmp/atlas-pr269-current` (not the Android repo and without switching branches). Dependencies were installed in that isolated checkout; the tests use fake in-memory database/storage and stubbed network access, not production credentials or live Supabase.
+The results below were from PR #269 head `fcd184f54c4e69af778e27d8214ac9420ed8e290`, not a test run of the current website `main` commit listed above. That head was fetched to `/tmp/atlas-pr269-current` (not the Android repo and without switching branches). Dependencies were installed in that isolated checkout; the tests use fake in-memory database/storage and stubbed network access, not production credentials or live Supabase.
 
 ```text
 npm ci --ignore-scripts --no-audit --no-fund

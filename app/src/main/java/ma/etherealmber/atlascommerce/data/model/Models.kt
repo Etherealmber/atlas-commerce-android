@@ -1171,6 +1171,9 @@ data class RejectMobileActionRequest(
 // Atlas Agent IA
 // ---------------------------------------------------------------------------
 
+internal fun isSupabaseAgentHistoryStorage(storage: String?): Boolean =
+    storage.equals("supabase", ignoreCase = true) || storage.equals("supabase-preview", ignoreCase = true)
+
 @JsonClass(generateAdapter = true)
 data class AgentHistoryCapabilitiesDto(
     val storage: String? = null,
@@ -1182,19 +1185,13 @@ data class AgentHistoryCapabilitiesDto(
     /** `preview-v1` is currently isolated to the opt-in test environment; production omits it. */
     @Json(name = "operation_receipts") val operationReceipts: String? = null,
 ) {
-    /** Worker-managed versioned history modes only; Android never connects to the backing store. */
+    /** Android Agent history supports versioned Supabase storage only; legacy R2 and unknown modes fail closed. */
     val supportsWorkerHistory: Boolean
-        get() = when (storage?.lowercase()) {
-            "supabase", "supabase-preview" -> versionType.equals("string", ignoreCase = true) && requireExpectedVersion == true
-            // The current Worker advertises R2 with opaque string ETags and optional CAS. Android
-            // always sends explicit expected_version (including null on create), so updates remain conditional.
-            "r2" -> versionType.equals("string", ignoreCase = true) && requireExpectedVersion == false
-            else -> false
-        }
+        get() = supportsSupabaseHistory
 
-    /** Kept for tests/callers that specifically require the Supabase-backed preview mode. */
+    /** True for the versioned production or preview Supabase history contract. */
     val supportsSupabaseHistory: Boolean
-        get() = (storage.equals("supabase", ignoreCase = true) || storage.equals("supabase-preview", ignoreCase = true)) &&
+        get() = isSupabaseAgentHistoryStorage(storage) &&
             versionType.equals("string", ignoreCase = true) && requireExpectedVersion == true
 
     /** Never use the experimental replay routes unless their exact capability is advertised. */
