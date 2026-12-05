@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -49,6 +51,35 @@ class RoleRefreshInterceptorTest {
             assertEquals("Bearer new-token", retried.getHeader("Authorization"))
             assertEquals("new-token", tokenHolder.token)
             assertEquals("manager", refreshedRole.await().role)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun roleChangedStreamPromptIsNeverRefreshedOrReplayed() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"code":"ROLE_CHANGED"}"""))
+        // These responses would be consumed by the legacy refresh/replay path if it ran.
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"token":"new-token","role":"manager"}}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("retried"))
+        server.start()
+        try {
+            val tokenHolder = TokenHolder().apply { set("old-token") }
+            val client = OkHttpClient.Builder()
+                .addInterceptor(RoleRefreshInterceptor(tokenHolder, { "device-fingerprint" }, SessionEvents(), Moshi.Builder().build()))
+                .build()
+            val request = Request.Builder()
+                .url(server.url("api/assist/chat/stream"))
+                .header("Authorization", "Bearer old-token")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(request).execute().use { response -> assertEquals(409, response.code) }
+
+            assertEquals(1, server.requestCount)
+            assertEquals("/api/assist/chat/stream", server.takeRequest().path)
+            assertEquals("old-token", tokenHolder.token)
         } finally {
             server.shutdown()
         }

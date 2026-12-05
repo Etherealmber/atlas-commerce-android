@@ -1,7 +1,9 @@
 package ma.etherealmber.atlascommerce.data.repo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
 import ma.etherealmber.atlascommerce.data.model.AssistToolTraceDto
@@ -65,10 +67,51 @@ class AssistSseFrameParserTest {
             "QUOTA",
             (finishAssistSse(final, ApiResult.Failure("QUOTA", "Quota reached")) as ApiResult.Failure).code,
         )
+        val incomplete = finishAssistSse(null, null, AppLanguage.ENGLISH) as ApiResult.Failure
+        assertEquals("STREAM_INCOMPLETE", incomplete.code)
         assertEquals(
-            "STREAM_INCOMPLETE",
-            (finishAssistSse(null, null) as ApiResult.Failure).code,
+            "The Atlas Agent reply was not confirmed. Tools may already have run.",
+            incomplete.message,
         )
+    }
+
+    @Test
+    fun `tokens followed by an error frame remain a failure and discard raw error text`() {
+        val frames = mutableListOf<AssistSseFrame>()
+        val parser = AssistSseFrameParser { frames.add(it); Unit }
+        listOf(
+            "event: token",
+            "data: {\"t\":\"partial\"}",
+            "",
+            "event: error",
+            "data: {\"code\":\"STREAM_ERROR\",\"error\":\"SYNTHETIC_PROVIDER_RESPONSE\"}",
+            "",
+        ).forEach(parser::accept)
+        parser.finish()
+
+        var streamed = ""
+        var completed: AssistChatResponseDto? = null
+        var failure: ApiResult.Failure? = null
+        frames.forEach { frame ->
+            when (frame.event) {
+                "token" -> streamed += frame.data.substringAfter("\"t\":\"").substringBefore('"')
+                "done" -> completed = Moshi.Builder().build().adapter(AssistChatResponseDto::class.java).fromJson(frame.data)
+                "error" -> {
+                    val code = Regex("\"code\":\"([^\"]+)\"")
+                        .find(frame.data)?.groupValues?.getOrNull(1)
+                    failure = ApiResult.Failure(
+                        safeAssistStreamCode(code),
+                        assistStreamFailureMessage(AppLanguage.ENGLISH, code),
+                    )
+                }
+            }
+        }
+
+        val result = finishAssistSse(completed, failure)
+        assertEquals("partial", streamed)
+        assertTrue(result is ApiResult.Failure)
+        assertEquals("STREAM_ERROR", (result as ApiResult.Failure).code)
+        assertFalse((result as ApiResult.Failure).message.contains("SYNTHETIC_PROVIDER_RESPONSE"))
     }
 
     @Test

@@ -88,34 +88,36 @@ class SafeReadRetryTest {
     }
 
     @Test
-    fun apiErrorDetailsRedactQrSessionTokensBeforeTheyCanReachDiagnostics() {
+    fun apiErrorDetailsNeverRetainMessagesOrQrSessionTokens() {
         val secret = "opaqueSecret"
         val details = diagnosticApiErrorDetails(
-            """{"message":"Unknown session /api/auth/qr/session/$secret"}""",
+            """{"code":"INVALID_SESSION","message":"Unknown session /api/auth/qr/session/$secret"}""",
         )
 
-        assertEquals("message=Unknown session /api/auth/qr/session/[REDACTED]", details)
+        assertEquals("code=INVALID_SESSION", details)
         assertFalse(details.contains(secret))
+        assertFalse(details.contains("Unknown session"))
     }
 
     @Test
-    fun apiErrorDetailsDecodeEscapedSlashesBeforeRedactingTokens() {
+    fun apiErrorDetailsIgnoreEscapedMessageValues() {
         val details = diagnosticApiErrorDetails(
-            """{"message":"Unknown session \/api\/auth\/qr\/session\/opaqueSecret"}""",
+            """{"code":"STREAM_ERROR","message":"Unknown session \/api\/auth\/qr\/session\/opaqueSecret"}""",
         )
 
-        assertEquals("message=Unknown session /api/auth/qr/session/[REDACTED]", details)
+        assertEquals("code=STREAM_ERROR", details)
         assertFalse(details.contains("opaqueSecret"))
+        assertFalse(details.contains("Unknown session"))
     }
 
     @Test
-    fun apiErrorDetailsKeepOnlyBoundedRecognizedFields() {
-        assertEquals(
-            "code=INVALID_SESSION; error=expired; message=Please sign in again",
-            diagnosticApiErrorDetails(
-                """{"code":"INVALID_SESSION","error":"expired","message":"Please sign in again","debug":"ignored"}""",
-            ),
+    fun apiErrorDetailsKeepOnlyBoundedMachineCodes() {
+        val details = diagnosticApiErrorDetails(
+            """{"code":"INVALID_SESSION","error":"expired","message":"Please sign in again","debug":"ignored"}""",
         )
+        assertEquals("code=INVALID_SESSION", details)
+        assertFalse(details.contains("expired"))
+        assertFalse(details.contains("Please sign in again"))
     }
 
     @Test

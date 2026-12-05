@@ -25,6 +25,7 @@ import ma.etherealmber.atlascommerce.core.ThemeMode
 import ma.etherealmber.atlascommerce.core.persist.AtlasPreferences
 import ma.etherealmber.atlascommerce.core.update.AppUpdateManager
 import ma.etherealmber.atlascommerce.data.repo.AGENT_MAX_QUESTION_LENGTH
+import ma.etherealmber.atlascommerce.data.repo.assistStreamFailureMessage
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer
 import ma.etherealmber.atlascommerce.core.session.SessionManager
@@ -39,9 +40,11 @@ import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
 import ma.etherealmber.atlascommerce.data.model.AssistNextActionItemDto
 import ma.etherealmber.atlascommerce.data.model.AssistProposalDto
 import ma.etherealmber.atlascommerce.data.model.AssistStatusDto
+import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
 import ma.etherealmber.atlascommerce.data.model.AssistToolTraceDto
 import ma.etherealmber.atlascommerce.data.repo.CommerceRepository
 import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -125,6 +128,65 @@ internal fun agentReplayCommand(
 @Suppress("UNUSED_PARAMETER")
 internal fun replaceProvisionalReply(provisional: String, doneReply: String): String =
     doneReply.ifBlank { "Analyse terminée." }
+
+internal sealed interface AgentStreamOutcome {
+    data class Completed(val reply: AgentViewModel.ChatMessage) : AgentStreamOutcome
+    data class Failed(
+        val failure: ApiResult.Failure,
+        val unconfirmedReply: AgentViewModel.ChatMessage?,
+    ) : AgentStreamOutcome
+}
+
+/** Only an API result produced by a valid SSE `done` frame can create a confirmed assistant turn. */
+internal fun resolveAgentStreamOutcome(
+    provisionalReply: String,
+    result: ApiResult<AssistChatResponseDto>,
+    elapsedMs: Long,
+): AgentStreamOutcome = when (result) {
+    is ApiResult.Success -> AgentStreamOutcome.Completed(
+        AgentViewModel.ChatMessage(
+            fromUser = false,
+            text = replaceProvisionalReply(provisionalReply, result.data.reply),
+            ms = elapsedMs,
+            tools = result.data.toolTrace,
+            proposals = result.data.proposals,
+        ),
+    )
+    is ApiResult.Failure -> AgentStreamOutcome.Failed(
+        failure = result,
+        unconfirmedReply = provisionalReply.takeIf(String::isNotBlank)?.let { partial ->
+            AgentViewModel.ChatMessage(
+                fromUser = false,
+                text = partial,
+                failed = true,
+                unconfirmed = true,
+            )
+        },
+    )
+}
+
+internal fun agentStreamFailureDiagnostic(phase: String, code: String, elapsedMs: Long): String {
+    val safePhase = phase.takeIf { it in setOf("http", "stream", "eof", "transport", "cancelled") } ?: "stream"
+    val normalizedCode = code.uppercase(Locale.ROOT)
+    val safeCode = normalizedCode.takeIf {
+        it in setOf(
+            "AGENT_AUDIT_UNAVAILABLE",
+            "AGENT_KNOWLEDGE_UNAVAILABLE",
+            "AGENT_QUOTA",
+            "AGENT_QUOTA_UNAVAILABLE",
+            "AGENT_SAFETY_UNAVAILABLE",
+            "AGENT_STORAGE_UNAVAILABLE",
+            "CLIENT_EXCEPTION",
+            "EMPTY_STREAM",
+            "MODEL_REPLACED_RETRY",
+            "NETWORK",
+            "STREAM_ERROR",
+            "STREAM_INCOMPLETE",
+            "STREAM_INTERRUPTED",
+        ) || it.matches(Regex("HTTP_[1-5][0-9]{2}"))
+    } ?: "OTHER"
+    return "[agent-stream-failed] phase=$safePhase code=$safeCode elapsed_ms=${elapsedMs.coerceAtLeast(0L)}"
+}
 
 internal fun agentThemeChoiceReply(mode: ThemeMode?, language: AppLanguage): String {
     val themeName = when (language) {
@@ -220,6 +282,7 @@ class AgentViewModel @Inject constructor(
         val approvedIds: Set<String> = emptySet(),
         val showThemeOptions: Boolean = false,
         val suggestedThemeMode: ThemeMode? = null,
+        val unconfirmed: Boolean = false,
     )
 
     data class UiState(
@@ -237,6 +300,10 @@ class AgentViewModel @Inject constructor(
         val activeThreadId: String = newWebCompatibleThreadId(),
         val activeThreadTitle: String = "",
         val messages: List<ChatMessage> = emptyList(),
+        /** Local-only failed stream text; it is intentionally kept outside messages and persistence. */
+        val unconfirmedReply: ChatMessage? = null,
+        /** Prompt may be reviewed after a failed request; never sent automatically. */
+        val reviewablePrompt: String? = null,
         val loadingThread: Boolean = false,
         val retryableThreadId: String? = null,
         val loadingContext: Boolean = false,
@@ -351,6 +418,10 @@ class AgentViewModel @Inject constructor(
 
     /** Starts a fresh conversation using the exact web `t-<base36>` thread ID format. */
     fun startNewConversation(): Boolean {
+        if (_state.value.unconfirmedReply != null || _state.value.reviewablePrompt != null) {
+            _state.update { it.copy(error = "Review or dismiss this ambiguous stream before starting a new conversation.") }
+            return false
+        }
         if (_state.value.threadDirty) {
             _state.update { it.copy(error = "This conversation has unsaved changes. Keep it as a separate copy before starting a new one.") }
             return false
@@ -365,6 +436,8 @@ class AgentViewModel @Inject constructor(
                 activeThreadId = freshId,
                 activeThreadTitle = "",
                 messages = emptyList(),
+                unconfirmedReply = null,
+                reviewablePrompt = null,
                 threadConflict = false,
                 threadDirty = false,
                 updateConversationActive = false,
@@ -387,6 +460,10 @@ class AgentViewModel @Inject constructor(
     fun selectThread(summary: AgentThreadSummaryDto, preserveLocalOnFailure: Boolean = false) {
         if (_state.value.historyCapability?.supportsWorkerHistory != true) return
         if (summary.id.isBlank() || summary.id in _state.value.deletingThreadIds) return
+        if (_state.value.unconfirmedReply != null || _state.value.reviewablePrompt != null) {
+            _state.update { it.copy(error = "Review or dismiss this ambiguous stream before switching conversations.") }
+            return
+        }
         if (!preserveLocalOnFailure && _state.value.threadDirty) {
             _state.update { it.copy(error = "This conversation has unsaved changes. Keep it as a separate copy before switching.") }
             return
@@ -524,6 +601,10 @@ class AgentViewModel @Inject constructor(
 
     fun keepConflictAsSeparateCopy() {
         val current = _state.value
+        if (current.unconfirmedReply != null || current.reviewablePrompt != null) {
+            _state.update { it.copy(error = "Review or dismiss the ambiguous stream before saving a separate copy.") }
+            return
+        }
         if ((!current.threadConflict && !current.threadDirty) || current.messages.isEmpty()) return
         val scope = (sessionManager.state.value as? SessionState.Active)?.user?.scopeIdentity ?: return
         val copyId = newWebCompatibleThreadId()
@@ -564,6 +645,12 @@ class AgentViewModel @Inject constructor(
         }
         if (beforeDelete.unresolvedOperations.any { it.threadId == id }) {
             _state.update { it.copy(error = "This conversation has an unresolved pending save. Resolve or preserve it before deleting.") }
+            return
+        }
+        if (beforeDelete.activeThreadId == id &&
+            (beforeDelete.unconfirmedReply != null || beforeDelete.reviewablePrompt != null)
+        ) {
+            _state.update { it.copy(error = "Review or dismiss the ambiguous stream before deleting this conversation.") }
             return
         }
         if (beforeDelete.activeThreadId == id && beforeDelete.sending) {
@@ -1163,7 +1250,7 @@ class AgentViewModel @Inject constructor(
                 input = value,
                 retryablePrompt = null,
                 error = current.error.takeIf {
-                    current.threadConflict || current.threadDirty || current.retryableThreadId != null
+                    current.unconfirmedReply != null || current.reviewablePrompt != null || current.threadConflict || current.threadDirty || current.retryableThreadId != null
                 },
             )
         }
@@ -1217,14 +1304,46 @@ class AgentViewModel @Inject constructor(
         responseLanguage: AppLanguage = AppLanguage.FRENCH,
     ) = sendPromptInternal(prompt, attachments, sensitiveConfirmed, responseLanguage, retryingUnavailable = false)
 
+    /** Copies the failed turn's prompt back to the editor; sending still requires a separate tap. */
+    fun prepareFailedPromptForReview() {
+        val current = _state.value
+        if (current.unconfirmedReply == null && current.reviewablePrompt == null) return
+        val prompt = current.reviewablePrompt
+            ?: current.messages.lastOrNull { it.fromUser }?.text?.takeIf(String::isNotBlank)
+            ?: return
+        _state.update { state ->
+            if (state.activeThreadId != current.activeThreadId) state
+            else state.copy(
+                input = prompt,
+                unconfirmedReply = null,
+                reviewablePrompt = null,
+                retryablePrompt = null,
+            )
+        }
+    }
+
+    /** Explicitly forgets only local failure state; neither the partial text nor prompt is persisted. */
+    fun dismissFailedStreamRecovery() {
+        _state.update { current ->
+            if (current.unconfirmedReply == null && current.reviewablePrompt == null && current.retryablePrompt == null) current
+            else current.copy(unconfirmedReply = null, reviewablePrompt = null, retryablePrompt = null)
+        }
+    }
+
     /** Explicit retry is exposed only for a Worker 503, never for an interrupted/ambiguous stream. */
     fun retryUnavailablePrompt() {
         val current = _state.value
         val prompt = current.retryablePrompt ?: return
         val lastMessage = current.messages.lastOrNull()
         if (current.sending || current.loadingThread || current.threadDirty || current.threadConflict ||
-            current.unresolvedOperations.isNotEmpty() || lastMessage?.fromUser != true || lastMessage.text != prompt
+            current.unresolvedOperations.isNotEmpty() || current.unconfirmedReply != null ||
+            current.reviewablePrompt != prompt || lastMessage?.fromUser != true || lastMessage.text != prompt
         ) return
+        _state.update { state ->
+            if (state.activeThreadId == current.activeThreadId && state.retryablePrompt == prompt) {
+                state.copy(reviewablePrompt = null)
+            } else state
+        }
         sendPromptInternal(
             prompt = prompt,
             attachments = emptyList(),
@@ -1250,6 +1369,17 @@ class AgentViewModel @Inject constructor(
         val clean = typed.ifBlank { if (attachments.isNotEmpty()) attachmentOnlyPrompt else "" }
         val snapshot = _state.value
         if (clean.isBlank() || snapshot.sending || snapshot.loadingThread) return
+        if (snapshot.unconfirmedReply != null || snapshot.reviewablePrompt != null) {
+            val recoveryMessage = when (responseLanguage) {
+                AppLanguage.FRENCH -> "Une réponse non confirmée est conservée localement. Examinez-la ou masquez-la avant d’envoyer un autre message; des outils ont peut-être déjà été exécutés."
+                AppLanguage.ENGLISH -> "An unconfirmed reply is kept locally. Review or dismiss it before sending another message; tools may already have run."
+                AppLanguage.ARABIC -> "تم الاحتفاظ برد غير مؤكد محلياً. راجعه أو أخفه قبل إرسال رسالة أخرى؛ ربما تم تشغيل الأدوات بالفعل."
+            }
+            _state.update { current ->
+                if (current.activeThreadId == snapshot.activeThreadId) current.copy(error = recoveryMessage) else current
+            }
+            return
+        }
         snapshot.retryableThreadId?.let { failedThreadId ->
             val message = when (responseLanguage) {
                 AppLanguage.FRENCH -> "Rechargez la discussion avant d’envoyer un nouveau message. Votre texte reste dans le champ."
@@ -1386,15 +1516,16 @@ class AgentViewModel @Inject constructor(
                 streamingTools = emptyList(),
                 error = null,
                 retryablePrompt = null,
+                unconfirmedReply = null,
+                reviewablePrompt = null,
                 retryableThreadId = null,
                 threadConflict = false,
-                threadDirty = true,
+                threadDirty = !retryingUnavailable,
                 messages = if (retryingUnavailable) it.messages else it.messages + userBubble,
             )
         }
 
         viewModelScope.launch {
-            val startedMs = System.currentTimeMillis()
             val activeUser = (sessionManager.state.value as? SessionState.Active)?.user
             if (activeUser == null) {
                 finishSendWithError(requestId, activeId, "Votre session a expiré. Reconnectez-vous puis réessayez.")
@@ -1418,6 +1549,7 @@ class AgentViewModel @Inject constructor(
                 }
                 return@launch
             }
+            val startedMs = System.currentTimeMillis()
             val result = try {
                 commerceRepository.assistChatStream(
                     message = clean,
@@ -1445,19 +1577,51 @@ class AgentViewModel @Inject constructor(
                     },
                 )
             } catch (cancelled: CancellationException) {
-                finishSendWithError(requestId, activeId, "Réponse interrompue. Vous pouvez réessayer.")
-                throw cancelled
-            } catch (error: Exception) {
+                val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+                val interrupted = resolveAgentStreamOutcome(
+                    provisionalReply = _state.value.streamingReply,
+                    result = ApiResult.Failure(
+                        "STREAM_INTERRUPTED",
+                        assistStreamFailureMessage(responseLanguage, "STREAM_INTERRUPTED"),
+                    ),
+                    elapsedMs = elapsedMs,
+                ) as AgentStreamOutcome.Failed
                 AtlasLogBuffer.log(
                     "AGENT",
-                    "Chat request failed: ${error.javaClass.simpleName}",
+                    agentStreamFailureDiagnostic("cancelled", interrupted.failure.code, elapsedMs),
+                    "WARN",
+                )
+                finishSendWithError(
+                    requestId,
+                    activeId,
+                    interrupted.failure.message,
+                    unconfirmedReply = interrupted.unconfirmedReply,
+                    reviewablePrompt = userBubble.text,
+                )
+                throw cancelled
+            } catch (_: Exception) {
+                val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+                val interrupted = resolveAgentStreamOutcome(
+                    provisionalReply = _state.value.streamingReply,
+                    result = ApiResult.Failure(
+                        "STREAM_ERROR",
+                        assistStreamFailureMessage(responseLanguage, "STREAM_ERROR"),
+                    ),
+                    elapsedMs = elapsedMs,
+                ) as AgentStreamOutcome.Failed
+                AtlasLogBuffer.log(
+                    "AGENT",
+                    agentStreamFailureDiagnostic("transport", interrupted.failure.code, elapsedMs),
                     "ERROR",
                 )
-                finishSendWithError(requestId, activeId, "Atlas Agent n'a pas pu terminer la réponse. Vérifiez la connexion puis réessayez.")
-                val failedTurn = _state.value.messages.takeIf { _state.value.activeThreadId == activeId }
-                if (failedTurn != null && !persistAgentThread(requestScope, activeId, resolvedTitle, failedTurn)) {
-                    _notices.tryEmit(conversationSaveFailureNotice(responseLanguage))
-                }
+                finishSendWithError(
+                    requestId,
+                    activeId,
+                    interrupted.failure.message,
+                    unconfirmedReply = interrupted.unconfirmedReply,
+                    reviewablePrompt = userBubble.text,
+                )
+                // The parent user turn was confirmed before streaming. Do not write the local partial reply.
                 return@launch
             }
 
@@ -1470,37 +1634,43 @@ class AgentViewModel @Inject constructor(
                 AtlasLogBuffer.log("AGENT", "Discarded response for an inactive conversation")
                 return@launch
             }
-            when (result) {
-                is ApiResult.Failure -> {
-                    AtlasLogBuffer.log("AGENT", "Chat request failed: ${result.code}", "ERROR")
-                    // 503 responses are preflight Worker failures. Keep the confirmed parent and
-                    // expose only a user-triggered retry; never replay the chat automatically.
-                    val retryPrompt = result.httpStatus?.let { if (it == 503) userBubble.text else null }
+            val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+            when (val outcome = resolveAgentStreamOutcome(_state.value.streamingReply, result, elapsedMs)) {
+                is AgentStreamOutcome.Failed -> {
+                    val failure = outcome.failure
+                    val failurePhase = when {
+                        failure.httpStatus != null -> "http"
+                        failure.code == "STREAM_INCOMPLETE" -> "eof"
+                        else -> "stream"
+                    }
+                    AtlasLogBuffer.log(
+                        "AGENT",
+                        agentStreamFailureDiagnostic(failurePhase, failure.code, elapsedMs),
+                        "ERROR",
+                    )
+                    // A 503 may be retried only after a separate confirmation dialog. If any
+                    // streamed text exists, treat it as ambiguous and do not offer direct retry.
+                    val retryPrompt = if (failure.httpStatus == 503 && outcome.unconfirmedReply == null) {
+                        userBubble.text
+                    } else null
                     if (retryPrompt != null) retryableResponseLanguage = responseLanguage
-                    // Refresh quota only for a quota rejection; don't delay a visible 503 retry action.
-                    val refreshedPolicy = if (result.httpStatus == 429 || result.code == "AGENT_QUOTA") {
+                    val refreshedPolicy = if (failure.httpStatus == 429 || failure.code == "AGENT_QUOTA") {
                         (commerceRepository.agentPolicy() as? ApiResult.Success)?.data
                     } else null
-                    finishSendWithError(requestId, activeId, result.message, refreshedPolicy, retryPrompt)
-                    val failedTurn = _state.value.messages.takeIf { _state.value.activeThreadId == activeId }
-                    if (result.httpStatus != 503 && failedTurn != null &&
-                        !persistAgentThread(requestScope, activeId, resolvedTitle, failedTurn)
-                    ) {
-                        _notices.tryEmit(conversationSaveFailureNotice(responseLanguage))
-                    }
+                    finishSendWithError(
+                        requestId,
+                        activeId,
+                        failure.message,
+                        updatedPolicy = refreshedPolicy,
+                        retryablePrompt = retryPrompt,
+                        unconfirmedReply = outcome.unconfirmedReply,
+                        reviewablePrompt = userBubble.text,
+                    )
                 }
 
-                is ApiResult.Success -> {
-                    val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
-                    AtlasLogBuffer.log("AGENT", "Chat response completed in ${elapsedMs}ms")
-                    val replyText = replaceProvisionalReply(_state.value.streamingReply, result.data.reply)
-                    val replyBubble = ChatMessage(
-                        fromUser = false,
-                        text = replyText,
-                        ms = elapsedMs,
-                        tools = result.data.toolTrace,
-                        proposals = result.data.proposals,
-                    )
+                is AgentStreamOutcome.Completed -> {
+                    AtlasLogBuffer.log("AGENT", "Chat response completed in ${elapsedMs.coerceAtLeast(1L)}ms")
+                    val replyBubble = outcome.reply
                     if (!isCurrentSend(requestId, activeId)) return@launch
                     val allMessages = _state.value.messages + replyBubble
                     val summaryEntry = AgentThreadSummaryDto(
@@ -1508,7 +1678,7 @@ class AgentViewModel @Inject constructor(
                         title = resolvedTitle,
                         messageCount = allMessages.size,
                     )
-                    // Finish the backend write before presenting the turn as fully complete.
+                    // Only the authoritative done.reply enters messages or conversation persistence.
                     val threadSaved = persistAgentThread(requestScope, activeId, resolvedTitle, allMessages)
                     activeSendRequestId = null
                     _state.update { current ->
@@ -1517,6 +1687,8 @@ class AgentViewModel @Inject constructor(
                             sending = false,
                             streamingReply = "",
                             streamingTools = emptyList(),
+                            unconfirmedReply = null,
+                            reviewablePrompt = null,
                             attachments = emptyList(),
                             messages = allMessages,
                             threadDirty = !threadSaved,
@@ -1547,6 +1719,8 @@ class AgentViewModel @Inject constructor(
         message: String,
         updatedPolicy: AgentPolicyDto? = null,
         retryablePrompt: String? = null,
+        unconfirmedReply: ChatMessage? = null,
+        reviewablePrompt: String? = null,
     ) {
         if (!isCurrentSend(requestId, threadId)) return
         activeSendRequestId = null
@@ -1556,6 +1730,8 @@ class AgentViewModel @Inject constructor(
                 sending = false,
                 streamingReply = "",
                 streamingTools = emptyList(),
+                unconfirmedReply = unconfirmedReply,
+                reviewablePrompt = reviewablePrompt,
                 policy = updatedPolicy ?: current.policy,
                 retryablePrompt = retryablePrompt,
                 error = message,

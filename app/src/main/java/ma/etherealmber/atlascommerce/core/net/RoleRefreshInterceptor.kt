@@ -40,7 +40,8 @@ class RoleRefreshInterceptor(
     override fun intercept(chain: okhttp3.Interceptor.Chain): Response {
         val request = chain.request()
         val first = chain.proceed(request)
-        if (first.code != 409 || request.url.encodedPath.endsWith("/api/auth/role-refresh")) return first
+        // Agent prompts may execute tools, so never replay them after an ambiguous 409 response.
+        if (first.code != 409 || request.url.encodedPath.endsWith("/api/auth/role-refresh") || isAgentChatPrompt(request)) return first
         val errorCode = runCatching {
             jsonMapAdapter.fromJson(first.peekBody(8_192L).string())?.get("code") as? String
         }.getOrNull()
@@ -68,6 +69,9 @@ class RoleRefreshInterceptor(
     }
 
     /** Called under refreshLock, so concurrent 409s for one token share one rotation. */
+    private fun isAgentChatPrompt(request: Request): Boolean =
+        request.method == "POST" && request.url.encodedPath.endsWith("/api/assist/chat/stream")
+
     private fun refreshLegacyRole(request: Request, authorization: String, oldToken: String): String? {
         val fingerprint = runCatching(deviceFingerprint).getOrNull()
             ?.takeIf { it.isNotBlank() } ?: return null
