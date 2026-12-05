@@ -81,17 +81,15 @@ class AgentPendingOperationStoreTest {
         assertFalse(productionNoReceipt?.agentHistory?.supportsOperationReceipts ?: true)
     }
 
-    @Test fun historyCapabilityRequiresExplicitSupportedCompleteOptIn() {
+    @Test fun historyCapabilityRequiresExplicitSupportedSupabaseMode() {
         assertFalse(AgentHistoryCapabilitiesDto().supportsSupabaseHistory)
-        val workerR2 = AgentHistoryCapabilitiesDto(storage = "r2", versionType = "string", requireExpectedVersion = false)
-        assertFalse(workerR2.supportsSupabaseHistory)
-        assertTrue(workerR2.supportsWorkerHistory)
-        assertFalse(AgentHistoryCapabilitiesDto(storage = "r2", versionType = "number", requireExpectedVersion = false).supportsWorkerHistory)
+        assertFalse(AgentHistoryCapabilitiesDto(storage = "r2", versionType = "string", requireExpectedVersion = false).supportsWorkerHistory)
         assertFalse(AgentHistoryCapabilitiesDto(storage = "r2", versionType = "string", requireExpectedVersion = true).supportsWorkerHistory)
         assertFalse(AgentHistoryCapabilitiesDto(storage = "future-store", versionType = "string", requireExpectedVersion = false).supportsWorkerHistory)
         assertFalse(AgentHistoryCapabilitiesDto(storage = "supabase", versionType = "number", requireExpectedVersion = true).supportsWorkerHistory)
         assertTrue(AgentHistoryCapabilitiesDto(storage = "supabase", versionType = "string", requireExpectedVersion = true).supportsWorkerHistory)
         assertTrue(AgentHistoryCapabilitiesDto(storage = "supabase", versionType = "string", requireExpectedVersion = true).supportsSupabaseHistory)
+        assertTrue(AgentHistoryCapabilitiesDto(storage = "supabase-preview", versionType = "string", requireExpectedVersion = true).supportsWorkerHistory)
         assertFalse(AgentHistoryCapabilitiesDto(storage = "supabase", versionType = "string", requireExpectedVersion = true).supportsOperationReceipts)
         assertTrue(AgentHistoryCapabilitiesDto(storage = "supabase-preview", versionType = "string", requireExpectedVersion = true, operationReceipts = "preview-v1").supportsOperationReceipts)
     }

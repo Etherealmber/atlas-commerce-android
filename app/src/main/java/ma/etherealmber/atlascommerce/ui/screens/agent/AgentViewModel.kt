@@ -30,12 +30,14 @@ import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer
 import ma.etherealmber.atlascommerce.core.session.SessionManager
 import ma.etherealmber.atlascommerce.core.session.SessionState
+import ma.etherealmber.atlascommerce.data.model.AgentPendingOperationDto
 import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
 import ma.etherealmber.atlascommerce.data.model.MobileWorkStatusDto
 import ma.etherealmber.atlascommerce.data.model.WorkStatusSourceDto
 import ma.etherealmber.atlascommerce.data.model.WorkStatusTrackersDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
+import ma.etherealmber.atlascommerce.data.model.isSupabaseAgentHistoryStorage
 import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
 import ma.etherealmber.atlascommerce.data.model.AssistNextActionItemDto
 import ma.etherealmber.atlascommerce.data.model.AssistProposalDto
@@ -90,15 +92,16 @@ internal fun agentWriteAckMatches(
     storage: String,
     operationId: String?,
     ack: ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto?,
-): Boolean = ack != null && ack.id == threadId && ack.storage == storage && !ack.version.isNullOrBlank() &&
+): Boolean = isSupabaseAgentHistoryStorage(storage) && ack != null && ack.id == threadId &&
+    ack.storage.equals(storage, ignoreCase = true) && !ack.version.isNullOrBlank() &&
     (operationId == null || (ack.operationId == operationId && !ack.currentVersion.isNullOrBlank() && ack.replayed != null))
 
 internal fun agentReceiptMatches(
     operationId: String,
     storage: String,
     receipt: ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto?,
-): Boolean = receipt != null && receipt.operationId == operationId && receipt.storage == storage &&
-    !receipt.version.isNullOrBlank() && !receipt.currentVersion.isNullOrBlank()
+): Boolean = isSupabaseAgentHistoryStorage(storage) && receipt != null && receipt.operationId == operationId &&
+    receipt.storage.equals(storage, ignoreCase = true) && !receipt.version.isNullOrBlank() && !receipt.currentVersion.isNullOrBlank()
 
 internal fun agentReceiptStillCurrent(receipt: ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto?): Boolean =
     receipt != null && !receipt.version.isNullOrBlank() && receipt.currentVersion == receipt.version
@@ -124,8 +127,14 @@ internal fun agentReplayCommand(
     operationId = pending.operationId,
 )
 
+internal fun isAgentPendingOperationSaving(
+    operation: AgentPendingOperationDto,
+    savingThreadIds: Set<String>,
+): Boolean = operation.threadId in savingThreadIds
+
 internal fun shouldBlockAgentConversationChange(state: AgentViewModel.UiState): Boolean =
-    state.sending || state.unconfirmedReply != null || state.reviewablePrompt != null
+    state.sending || state.savingThreadIds.isNotEmpty() || state.recoveringOperationIds.isNotEmpty() ||
+        state.unconfirmedReply != null || state.reviewablePrompt != null
 
 /** The Worker’s done.reply is authoritative; never append it to already-rendered token fragments. */
 @Suppress("UNUSED_PARAMETER")
@@ -305,7 +314,9 @@ class AgentViewModel @Inject constructor(
     data class UiState(
         val status: AssistStatusDto? = null,
         val historyCapability: ma.etherealmber.atlascommerce.data.model.AgentHistoryCapabilitiesDto? = null,
-        val unresolvedOperations: List<ma.etherealmber.atlascommerce.data.model.AgentPendingOperationDto> = emptyList(),
+        val unresolvedOperations: List<AgentPendingOperationDto> = emptyList(),
+        val savingThreadIds: Set<String> = emptySet(),
+        val recoveringOperationIds: Set<String> = emptySet(),
         val recoveryCopyId: String = "",
         val recoveryMessage: String? = null,
         val mobileWorkStatus: MobileWorkStatusDto? = null,
@@ -437,8 +448,8 @@ class AgentViewModel @Inject constructor(
     fun startNewConversation(): Boolean {
         val current = _state.value
         if (shouldBlockAgentConversationChange(current)) {
-            val message = if (current.sending) {
-                "Wait for the active reply to finish before starting a new conversation."
+            val message = if (current.sending || current.savingThreadIds.isNotEmpty() || current.recoveringOperationIds.isNotEmpty()) {
+                "Wait for the active reply, save, or recovery to finish before starting a new conversation."
             } else {
                 "Review or dismiss this ambiguous stream before starting a new conversation."
             }
@@ -485,8 +496,8 @@ class AgentViewModel @Inject constructor(
         if (current.historyCapability?.supportsWorkerHistory != true) return
         if (summary.id.isBlank() || summary.id in current.deletingThreadIds) return
         if (shouldBlockAgentConversationChange(current)) {
-            val message = if (current.sending) {
-                "Wait for the active reply to finish before switching conversations."
+            val message = if (current.sending || current.savingThreadIds.isNotEmpty() || current.recoveringOperationIds.isNotEmpty()) {
+                "Wait for the active reply, save, or recovery to finish before switching conversations."
             } else {
                 "Review or dismiss this ambiguous stream before switching conversations."
             }
@@ -556,10 +567,7 @@ class AgentViewModel @Inject constructor(
                 is ApiResult.Success -> {
                     val negotiatedStorage = _state.value.historyCapability?.storage
                     val returnedStorage = detail.data.meta?.storage
-                    val storageMatches = when (negotiatedStorage?.lowercase()) {
-                        "r2" -> returnedStorage == null || returnedStorage.equals("r2", ignoreCase = true)
-                        else -> returnedStorage.equals(negotiatedStorage, ignoreCase = true)
-                    }
+                    val storageMatches = returnedStorage.equals(negotiatedStorage, ignoreCase = true)
                     if (!storageMatches) {
                         val mismatchMessage = when (preferences.appLanguage.first()) {
                             AppLanguage.FRENCH -> "Le stockage Worker de cette conversation ne correspond pas à la capacité annoncée. Aucune sauvegarde n’a été tentée."
@@ -799,8 +807,8 @@ class AgentViewModel @Inject constructor(
                     }
                 }
             }
-            // Never call thread routes when capability metadata is missing, partial, or unknown.
-            // The explicitly advertised R2 Worker mode is supported with opaque ETag CAS.
+            // Agent history is Supabase-only on Android. Never call thread routes when
+            // capability metadata is missing, partial, legacy R2, or otherwise unknown.
             var threadsRes: ApiResult<List<AgentThreadSummaryDto>>? = if (capability == null) null
                 else loadAgentContext { commerceRepository.listAgentThreads() }
             if (threadsRes != null && threadsRes !is ApiResult.Success) {
@@ -808,7 +816,7 @@ class AgentViewModel @Inject constructor(
             }
             val threadLoadError = when {
                 capability == null && status?.agentHistory == null -> "This server omitted Agent history capability metadata. No legacy thread route was used."
-                capability == null && status?.agentHistory?.storage.equals("r2", ignoreCase = true) -> "The Worker R2 history capability is incomplete or unsupported. No conversation was saved."
+                capability == null && status?.agentHistory?.storage.equals("r2", ignoreCase = true) -> "This server advertises legacy R2 Agent history. Android uses Supabase history only; no legacy thread route was called."
                 capability == null -> "This server's Agent history capability is incomplete or unsupported. No legacy thread route was used."
                 threadsRes is ApiResult.Failure -> if (threadsRes.httpStatus == 503) {
                     "L’historique Atlas Agent est temporairement indisponible (503). Les conversations locales sont conservées; réessayez."
@@ -1109,134 +1117,157 @@ class AgentViewModel @Inject constructor(
                 return@withLock false
             }
             val stillPending = pendingOperationStore.readAll(pendingScope).operations
-            _state.update { it.copy(unresolvedOperations = stillPending) }
-            val write = try {
-                commerceRepository.putAgentThread(
-                    id = id,
-                    title = safeTitle,
-                    messages = requestMessages,
-                    expectedVersion = expectedVersion,
-                    operationId = operationId.takeIf { capability.supportsOperationReceipts },
+            _state.update {
+                it.copy(
+                    unresolvedOperations = stillPending,
+                    savingThreadIds = it.savingThreadIds + id,
                 )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                AtlasLogBuffer.log(
-                    "AGENT",
-                    "Thread persistence exception: ${error.javaClass.simpleName}",
-                    "WARN",
-                )
-                ApiResult.Failure("THREAD_WRITE_UNCONFIRMED", "The save acknowledgement was not received.")
             }
-
-            if (write is ApiResult.Failure &&
-                isAgentThreadConflictFailure(write.code, write.httpStatus, id in knownExistingThreadIds)
-            ) {
-                markThreadConflict(id)
-                return@withLock false
-            }
-
-            // A successful versioned PUT response is the production confirmation. When
-            // receipts are advertised, additionally require the exact operation receipt.
-            // On lost acknowledgements, never infer success from a thread snapshot.
-            val writeAck = (write as? ApiResult.Success)?.data
-            val receiptMode = capability.supportsOperationReceipts
-            val ackConfirmed = agentWriteAckMatches(
-                threadId = id,
-                storage = capability.storage.orEmpty(),
-                operationId = operationId.takeIf { receiptMode },
-                ack = writeAck,
-            )
-            if (write is ApiResult.Success && ackConfirmed) {
-                val version = writeAck?.version
-                if (version.isNullOrBlank()) {
-                    markThreadSaveFailure(id, "The server did not return a version for this confirmed write. The pending snapshot is preserved.")
-                    return@withLock false
+            try {
+                val write = try {
+                    commerceRepository.putAgentThread(
+                        id = id,
+                        title = safeTitle,
+                        messages = requestMessages,
+                        expectedVersion = expectedVersion,
+                        operationId = operationId.takeIf { capability.supportsOperationReceipts },
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    AtlasLogBuffer.log(
+                        "AGENT",
+                        "Thread persistence exception: ${error.javaClass.simpleName}",
+                        "WARN",
+                    )
+                    ApiResult.Failure("THREAD_WRITE_UNCONFIRMED", "The save acknowledgement was not received.")
                 }
-                if (receiptMode && !agentReceiptStillCurrent(writeAck)) {
+
+                if (write is ApiResult.Failure &&
+                    isAgentThreadConflictFailure(write.code, write.httpStatus, id in knownExistingThreadIds)
+                ) {
                     markThreadConflict(id)
                     return@withLock false
                 }
-                if ((sessionManager.state.value as? SessionState.Active)?.user?.scopeIdentity != scope || id in deletedThreadIds) return@withLock false
-                if (!pendingOperationStore.markConfirmed(pendingScope, operationId, version)) {
-                    markThreadSaveFailure(id, "The Worker confirmed the save, but its local encrypted acknowledgement could not be recorded. The pending snapshot remains preserved.")
-                    return@withLock false
-                }
-                val remaining = pendingOperationStore.readAll(pendingScope).operations
-                _state.update { it.copy(unresolvedOperations = remaining) }
-                knownExistingThreadIds += id
-                acknowledgedThreadVersions[id] = version
-                _state.update { current ->
-                    if (current.activeThreadId != id) current
-                    else current.copy(
-                        threadDirty = current.messages != messages,
-                        threadConflict = false,
-                        error = current.error?.takeUnless(::isAgentThreadSaveError),
-                    )
-                }
-                AtlasLogBuffer.log("AGENT", "Conversation snapshot acknowledged")
-                return@withLock true
-            }
 
-            if (write is ApiResult.Failure &&
-                isAgentThreadConflictFailure(write.code, write.httpStatus, id in knownExistingThreadIds)
-            ) {
-                markThreadConflict(id)
-            } else {
-                val message = when (write) {
-                    is ApiResult.Failure -> "Conversation save was not confirmed (${write.code}). Your local changes are still here; check the connection and try again."
-                    else -> "The server did not confirm the saved snapshot. Your local changes are still here; check the connection and try again."
+                // A successful versioned PUT response is the production confirmation. When
+                // receipts are advertised, additionally require the exact operation receipt.
+                // On lost acknowledgements, never infer success from a thread snapshot.
+                val writeAck = (write as? ApiResult.Success)?.data
+                val receiptMode = capability.supportsOperationReceipts
+                val ackConfirmed = agentWriteAckMatches(
+                    threadId = id,
+                    storage = capability.storage.orEmpty(),
+                    operationId = operationId.takeIf { receiptMode },
+                    ack = writeAck,
+                )
+                if (write is ApiResult.Success && ackConfirmed) {
+                    val version = writeAck?.version
+                    if (version.isNullOrBlank()) {
+                        markThreadSaveFailure(id, "The server did not return a version for this confirmed write. The pending snapshot is preserved.")
+                        return@withLock false
+                    }
+                    if (receiptMode && !agentReceiptStillCurrent(writeAck)) {
+                        markThreadConflict(id)
+                        return@withLock false
+                    }
+                    if ((sessionManager.state.value as? SessionState.Active)?.user?.scopeIdentity != scope || id in deletedThreadIds) return@withLock false
+                    if (!pendingOperationStore.markConfirmed(pendingScope, operationId, version)) {
+                        markThreadSaveFailure(id, "The Worker confirmed the save, but its local encrypted acknowledgement could not be recorded. The pending snapshot remains preserved.")
+                        return@withLock false
+                    }
+                    val remaining = pendingOperationStore.readAll(pendingScope).operations
+                    _state.update { it.copy(unresolvedOperations = remaining) }
+                    knownExistingThreadIds += id
+                    acknowledgedThreadVersions[id] = version
+                    _state.update { current ->
+                        if (current.activeThreadId != id) current
+                        else current.copy(
+                            threadDirty = current.messages != messages,
+                            threadConflict = false,
+                            error = current.error?.takeUnless(::isAgentThreadSaveError),
+                        )
+                    }
+                    AtlasLogBuffer.log("AGENT", "Conversation snapshot acknowledged")
+                    return@withLock true
                 }
-                markThreadSaveFailure(id, message)
+
+                if (write is ApiResult.Failure &&
+                    isAgentThreadConflictFailure(write.code, write.httpStatus, id in knownExistingThreadIds)
+                ) {
+                    markThreadConflict(id)
+                } else {
+                    val message = when (write) {
+                        is ApiResult.Failure -> "Conversation save was not confirmed (${write.code}). Your local changes are still here; check the connection and try again."
+                        else -> "The server did not confirm the saved snapshot. Your local changes are still here; check the connection and try again."
+                    }
+                    markThreadSaveFailure(id, message)
+                }
+                false
+            } finally {
+                _state.update { current -> current.copy(savingThreadIds = current.savingThreadIds - id) }
             }
-            false
         }
     }
 
     /** Explicit, non-overwriting recovery: write the retained snapshot under a fresh thread id. */
     fun keepPendingOperationAsCopy(operationId: String) {
-        val pending = _state.value.unresolvedOperations.firstOrNull { it.operationId == operationId } ?: return
+        val current = _state.value
+        if (current.sending || current.savingThreadIds.isNotEmpty() || current.recoveringOperationIds.isNotEmpty()) return
+        val pending = current.unresolvedOperations.firstOrNull { it.operationId == operationId } ?: return
         val activeUser = (sessionManager.state.value as? SessionState.Active)?.user ?: return
         if (activeUser.serverUrl != pending.apiBase || agentPendingAccountKey(activeUser.username) != pending.accountIdentity) {
             _state.update { it.copy(recoveryMessage = "Switch back to the original account and server to recover this encrypted pending save.") }
             return
         }
         val copyId = newWebCompatibleThreadId()
+        _state.update { state ->
+            state.copy(
+                recoveringOperationIds = state.recoveringOperationIds + operationId,
+                recoveryMessage = null,
+            )
+        }
         viewModelScope.launch {
-            val copyMessages = pending.messages.map { item -> ChatMessage(
-                fromUser = item.role == "user",
-                text = item.text,
-                ms = item.ms,
-                tools = item.tools,
-                proposals = item.proposals,
-                sources = item.sources,
-                failed = item.failed,
-                prompt = item.prompt,
-                variants = item.variants,
-                variantIndex = item.variantIndex,
-                approvedIds = item.approvedIds,
-                attachmentRefs = item.attachmentRefs,
-            ) }
-            val saved = persistAgentThread(activeUser.scopeIdentity, copyId, "${pending.title} (copy)".take(48), copyMessages)
-            if (!saved) {
-                _state.update { it.copy(recoveryMessage = "The separate copy was not confirmed; the original encrypted pending save remains preserved.") }
-                return@launch
+            try {
+                val copyMessages = pending.messages.map { item -> ChatMessage(
+                    fromUser = item.role == "user",
+                    text = item.text,
+                    ms = item.ms,
+                    tools = item.tools,
+                    proposals = item.proposals,
+                    sources = item.sources,
+                    failed = item.failed,
+                    prompt = item.prompt,
+                    variants = item.variants,
+                    variantIndex = item.variantIndex,
+                    approvedIds = item.approvedIds,
+                    attachmentRefs = item.attachmentRefs,
+                ) }
+                val saved = persistAgentThread(activeUser.scopeIdentity, copyId, "${pending.title} (copy)".take(48), copyMessages)
+                if (!saved) {
+                    _state.update { it.copy(recoveryMessage = "The separate copy was not confirmed; the original encrypted pending save remains preserved.") }
+                    return@launch
+                }
+                val scope = ma.etherealmber.atlascommerce.data.repo.AgentPendingScope(pending.apiBase, pending.accountIdentity)
+                if (!pendingOperationStore.markRecoveredAsCopy(scope, operationId, copyId)) {
+                    _state.update { it.copy(recoveryMessage = "The copy was saved, but the recovery marker could not be persisted. The original pending save is still retained.") }
+                    return@launch
+                }
+                val remaining = pendingOperationStore.readAll(scope).operations
+                _state.update { state -> state.copy(
+                    activeThreadId = copyId,
+                    activeThreadTitle = "${pending.title} (copy)".take(48),
+                    messages = copyMessages,
+                    unresolvedOperations = remaining,
+                    recoveryMessage = "Recovered as a separate conversation. The original encrypted operation remains on disk and was not overwritten.",
+                    threadDirty = false,
+                    threadConflict = false,
+                ) }
+            } finally {
+                _state.update { state ->
+                    state.copy(recoveringOperationIds = state.recoveringOperationIds - operationId)
+                }
             }
-            val scope = ma.etherealmber.atlascommerce.data.repo.AgentPendingScope(pending.apiBase, pending.accountIdentity)
-            if (!pendingOperationStore.markRecoveredAsCopy(scope, operationId, copyId)) {
-                _state.update { it.copy(recoveryMessage = "The copy was saved, but the recovery marker could not be persisted. The original pending save is still retained.") }
-                return@launch
-            }
-            val remaining = pendingOperationStore.readAll(scope).operations
-            _state.update { current -> current.copy(
-                activeThreadId = copyId,
-                activeThreadTitle = "${pending.title} (copy)".take(48),
-                messages = copyMessages,
-                unresolvedOperations = remaining,
-                recoveryMessage = "Recovered as a separate conversation. The original encrypted operation remains on disk and was not overwritten.",
-                threadDirty = false,
-                threadConflict = false,
-            ) }
         }
     }
 
@@ -1424,7 +1455,7 @@ class AgentViewModel @Inject constructor(
             val rawCapability = snapshot.status?.agentHistory
             val reason = when {
                 rawCapability == null -> "This server omitted Agent history capability metadata."
-                rawCapability.storage.equals("r2", ignoreCase = true) -> "The Worker R2 history capability is incomplete or unsupported. Local changes were kept; no overwrite was attempted."
+                rawCapability.storage.equals("r2", ignoreCase = true) -> "This server advertises legacy R2 Agent history, which this Android build does not use. Local changes were kept; no message was sent."
                 else -> "This server's Agent history capability is incomplete or unsupported."
             }
             _state.update { it.copy(error = "$reason The text remains in the composer and was not sent.") }
