@@ -57,6 +57,7 @@ internal fun AgentInlineActions(
     onOpenWorkStatus: () -> Unit,
     onOpenDeviceUnlock: () -> Unit,
     onToast: (String) -> Unit,
+    allowAssistantPrompts: Boolean = true,
 ) {
     val productsViewModel: ProductsViewModel = hiltViewModel()
     val productState by productsViewModel.state.collectAsStateWithLifecycle()
@@ -87,16 +88,16 @@ internal fun AgentInlineActions(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            AgentActionChip(atlasText("Mises à jour", "Check updates", "التحديثات")) {
+            AgentActionChip(atlasText("Mises à jour", "Check updates", "التحديثات"), enabled = allowAssistantPrompts) {
                 onSendPrompt("Please check for updates")
             }
-            AgentActionChip(atlasText("Thème clair", "Light theme", "المظهر الفاتح")) {
+            AgentActionChip(atlasText("Thème clair", "Light theme", "المظهر الفاتح"), enabled = allowAssistantPrompts) {
                 onSendPrompt("Use the light theme")
             }
-            AgentActionChip(atlasText("Thème sombre", "Dark theme", "المظهر الداكن")) {
+            AgentActionChip(atlasText("Thème sombre", "Dark theme", "المظهر الداكن"), enabled = allowAssistantPrompts) {
                 onSendPrompt("Use dark mode")
             }
-            AgentActionChip(atlasText("Thème système", "System theme", "مظهر النظام")) {
+            AgentActionChip(atlasText("Thème système", "System theme", "مظهر النظام"), enabled = allowAssistantPrompts) {
                 onSendPrompt("Use the system theme")
             }
             AgentActionChip(atlasText("Mon activité", "My work status", "حالة أعمالي"), onClick = onOpenWorkStatus)

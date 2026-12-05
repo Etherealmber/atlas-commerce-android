@@ -1,5 +1,7 @@
 package ma.etherealmber.atlascommerce.ui.screens.agent
 
+import ma.etherealmber.atlascommerce.data.model.AgentHistoryCapabilitiesDto
+import ma.etherealmber.atlascommerce.data.model.AgentPendingOperationDto
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
 import ma.etherealmber.atlascommerce.data.model.AssistProposalDto
 import ma.etherealmber.atlascommerce.data.model.AssistToolTraceDto
@@ -64,9 +66,132 @@ class AgentStreamingTest {
         val partialReply = AgentViewModel.ChatMessage(fromUser = false, text = "partial", unconfirmed = true)
 
         assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(sending = true)))
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(savingThreadIds = setOf("thread-1"))))
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(recoveringOperationIds = setOf("operation-1"))))
         assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(unconfirmedReply = partialReply)))
         assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(reviewablePrompt = "submitted prompt")))
         assertFalse(shouldBlockAgentConversationChange(AgentViewModel.UiState()))
+    }
+
+    @Test
+    fun `quick actions remain available on tablets and active conversations`() {
+        assertTrue(
+            shouldShowPinnedAgentQuickActions(
+                isActive = true,
+                isTabletLayout = true,
+                hasMessages = false,
+                loadingContext = false,
+                loadingThread = false,
+            ),
+        )
+        assertTrue(
+            shouldShowPinnedAgentQuickActions(
+                isActive = true,
+                isTabletLayout = false,
+                hasMessages = true,
+                loadingContext = false,
+                loadingThread = false,
+            ),
+        )
+        assertFalse(
+            shouldShowPinnedAgentQuickActions(
+                isActive = true,
+                isTabletLayout = false,
+                hasMessages = false,
+                loadingContext = false,
+                loadingThread = false,
+            ),
+        )
+        assertTrue(
+            shouldShowPinnedAgentQuickActions(
+                isActive = true,
+                isTabletLayout = false,
+                hasMessages = false,
+                quotaLocked = true,
+                loadingContext = false,
+                loadingThread = false,
+            ),
+        )
+        assertFalse(
+            shouldShowPinnedAgentQuickActions(
+                isActive = true,
+                isTabletLayout = true,
+                hasMessages = true,
+                loadingContext = true,
+                loadingThread = false,
+            ),
+        )
+        assertFalse(
+            shouldShowPinnedAgentQuickActions(
+                isActive = false,
+                isTabletLayout = true,
+                hasMessages = true,
+                loadingContext = false,
+                loadingThread = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `assistant quick prompts are disabled for loading quota and unresolved-save states`() {
+        val usableState = AgentViewModel.UiState(
+            historyCapability = AgentHistoryCapabilitiesDto(
+                storage = "supabase",
+                versionType = "string",
+                requireExpectedVersion = true,
+            ),
+        )
+        assertTrue(canUseAgentQuickPrompts(usableState, quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(sending = true), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(loadingContext = true), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(loadingThread = true), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(savingThreadIds = setOf("thread-1")), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(recoveringOperationIds = setOf("operation-1")), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(unconfirmedReply = AgentViewModel.ChatMessage(
+            fromUser = false,
+            text = "partial",
+            unconfirmed = true,
+        )), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(reviewablePrompt = "ambiguous prompt"), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState.copy(unresolvedOperations = listOf(
+            AgentPendingOperationDto(
+                apiBase = "https://atlas.example",
+                accountIdentity = "owner",
+                operationId = "operation-1",
+                threadId = "thread-1",
+                expectedVersion = null,
+                title = "Pending conversation",
+                messages = emptyList(),
+                createdAtMillis = 1L,
+            ),
+        )), quotaLocked = false))
+        assertFalse(canUseAgentQuickPrompts(usableState, quotaLocked = true))
+        assertFalse(canUseAgentQuickPrompts(AgentViewModel.UiState(), quotaLocked = false))
+    }
+
+    @Test
+    fun `in-flight pending save is visibly distinguished without hiding its encrypted record`() {
+        val activeSave = AgentPendingOperationDto(
+            apiBase = "https://atlas.example",
+            accountIdentity = "owner",
+            operationId = "operation-1",
+            threadId = "thread-active",
+            expectedVersion = null,
+            title = "Pending conversation",
+            messages = emptyList(),
+            createdAtMillis = 1L,
+        )
+        val olderUnresolved = activeSave.copy(operationId = "operation-2", threadId = "thread-old")
+
+        val state = AgentViewModel.UiState(
+            unresolvedOperations = listOf(activeSave, olderUnresolved),
+            savingThreadIds = setOf("thread-active"),
+        )
+
+        assertEquals(2, state.unresolvedOperations.size)
+        assertTrue(isAgentPendingOperationSaving(activeSave, state.savingThreadIds))
+        assertFalse(isAgentPendingOperationSaving(olderUnresolved, state.savingThreadIds))
+        assertFalse(isAgentPendingOperationSaving(activeSave, emptySet()))
     }
 
     @Test
