@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ma.etherealmber.atlascommerce.core.AppDetails
 import ma.etherealmber.atlascommerce.core.net.ApiResult
+import ma.etherealmber.atlascommerce.core.net.safeDiagnosticApiErrorCode
 import ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer
 import ma.etherealmber.atlascommerce.core.diagnostics.CompressedReportAttachment
 import ma.etherealmber.atlascommerce.core.diagnostics.DiagnosticReporter
@@ -548,7 +549,7 @@ fun ProblemReportDialog(
                                 submitting = false
                                 AtlasLogBuffer.log(
                                     "REPORT",
-                                    "User report submission failed: code=${result.code}; http=${result.httpStatus ?: "none"}; message=${AtlasLogBuffer.sanitize(result.message).take(180)}",
+                                    "User report submission failed: code=${safeDiagnosticApiErrorCode(result.code) ?: "missing"}; http=${result.httpStatus ?: "none"}; message=${AtlasLogBuffer.sanitize(result.message).take(180)}",
                                     "ERROR",
                                 )
                                 submitError = result

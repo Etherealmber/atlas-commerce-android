@@ -3,6 +3,7 @@ package ma.etherealmber.atlascommerce.ui.screens.agent
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
 import ma.etherealmber.atlascommerce.data.model.AssistProposalDto
 import ma.etherealmber.atlascommerce.data.model.AssistToolTraceDto
+import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import com.squareup.moshi.Moshi
 import org.junit.Assert.assertEquals
@@ -41,6 +42,31 @@ class AgentStreamingTest {
 
         assertEquals("Safe failure copy", outcome.failure.message)
         assertNull(outcome.unconfirmedReply)
+    }
+
+    @Test
+    fun `blank done reply is a failure and streamed text remains unconfirmed`() {
+        val outcome = resolveAgentStreamOutcome(
+            provisionalReply = "partial output",
+            result = ApiResult.Success(AssistChatResponseDto()),
+            elapsedMs = 200L,
+            responseLanguage = AppLanguage.ENGLISH,
+        ) as AgentStreamOutcome.Failed
+
+        assertEquals("INVALID_DONE", outcome.failure.code)
+        assertEquals("The Atlas Agent reply was not confirmed. Tools may already have run.", outcome.failure.message)
+        assertEquals("partial output", outcome.unconfirmedReply?.text)
+        assertTrue(outcome.unconfirmedReply?.unconfirmed == true)
+    }
+
+    @Test
+    fun `sending and unresolved recovery state block conversation changes`() {
+        val partialReply = AgentViewModel.ChatMessage(fromUser = false, text = "partial", unconfirmed = true)
+
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(sending = true)))
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(unconfirmedReply = partialReply)))
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(reviewablePrompt = "submitted prompt")))
+        assertFalse(shouldBlockAgentConversationChange(AgentViewModel.UiState()))
     }
 
     @Test

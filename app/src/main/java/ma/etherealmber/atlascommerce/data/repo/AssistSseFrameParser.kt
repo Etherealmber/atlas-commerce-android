@@ -1,5 +1,6 @@
 package ma.etherealmber.atlascommerce.data.repo
 
+import com.squareup.moshi.Moshi
 import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
@@ -87,13 +88,32 @@ internal fun assistStreamFailureMessage(
     }
 }
 
+internal fun parseAssistDoneFrame(
+    data: String,
+    moshi: Moshi,
+    language: AppLanguage,
+): ApiResult<AssistChatResponseDto> {
+    val response = runCatching {
+        moshi.adapter(AssistChatResponseDto::class.java).fromJson(data)
+    }.getOrNull()
+    return if (response == null || response.reply.isBlank()) {
+        ApiResult.Failure("INVALID_DONE", assistStreamFailureMessage(language, "INVALID_DONE"))
+    } else {
+        ApiResult.Success(response)
+    }
+}
+
 internal fun finishAssistSse(
     completed: AssistChatResponseDto?,
     failure: ApiResult.Failure?,
     language: AppLanguage = AppLanguage.FRENCH,
 ): ApiResult<AssistChatResponseDto> = when {
     failure != null -> failure
-    completed != null -> ApiResult.Success(completed)
+    completed != null && completed.reply.isNotBlank() -> ApiResult.Success(completed)
+    completed != null -> ApiResult.Failure(
+        "INVALID_DONE",
+        assistStreamFailureMessage(language, "INVALID_DONE"),
+    )
     else -> ApiResult.Failure(
         "STREAM_INCOMPLETE",
         assistStreamFailureMessage(language, "STREAM_INCOMPLETE"),

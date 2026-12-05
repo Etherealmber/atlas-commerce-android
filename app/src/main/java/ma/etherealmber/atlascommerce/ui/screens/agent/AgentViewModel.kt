@@ -124,10 +124,12 @@ internal fun agentReplayCommand(
     operationId = pending.operationId,
 )
 
+internal fun shouldBlockAgentConversationChange(state: AgentViewModel.UiState): Boolean =
+    state.sending || state.unconfirmedReply != null || state.reviewablePrompt != null
+
 /** The Worker’s done.reply is authoritative; never append it to already-rendered token fragments. */
 @Suppress("UNUSED_PARAMETER")
-internal fun replaceProvisionalReply(provisional: String, doneReply: String): String =
-    doneReply.ifBlank { "Analyse terminée." }
+internal fun replaceProvisionalReply(provisional: String, doneReply: String): String = doneReply
 
 internal sealed interface AgentStreamOutcome {
     data class Completed(val reply: AgentViewModel.ChatMessage) : AgentStreamOutcome
@@ -142,26 +144,40 @@ internal fun resolveAgentStreamOutcome(
     provisionalReply: String,
     result: ApiResult<AssistChatResponseDto>,
     elapsedMs: Long,
-): AgentStreamOutcome = when (result) {
-    is ApiResult.Success -> AgentStreamOutcome.Completed(
+    responseLanguage: AppLanguage = AppLanguage.FRENCH,
+): AgentStreamOutcome {
+    val success = (result as? ApiResult.Success)?.data
+    val failure = when {
+        result is ApiResult.Failure -> result
+        success?.reply.isNullOrBlank() -> ApiResult.Failure(
+            "INVALID_DONE",
+            assistStreamFailureMessage(responseLanguage, "INVALID_DONE"),
+        )
+        else -> null
+    }
+    if (failure != null) {
+        return AgentStreamOutcome.Failed(
+            failure = failure,
+            unconfirmedReply = provisionalReply.takeIf(String::isNotBlank)?.let { partial ->
+                AgentViewModel.ChatMessage(
+                    fromUser = false,
+                    text = partial,
+                    failed = true,
+                    unconfirmed = true,
+                )
+            },
+        )
+    }
+
+    val finalResponse = requireNotNull(success)
+    return AgentStreamOutcome.Completed(
         AgentViewModel.ChatMessage(
             fromUser = false,
-            text = replaceProvisionalReply(provisionalReply, result.data.reply),
+            text = replaceProvisionalReply(provisionalReply, finalResponse.reply),
             ms = elapsedMs,
-            tools = result.data.toolTrace,
-            proposals = result.data.proposals,
+            tools = finalResponse.toolTrace,
+            proposals = finalResponse.proposals,
         ),
-    )
-    is ApiResult.Failure -> AgentStreamOutcome.Failed(
-        failure = result,
-        unconfirmedReply = provisionalReply.takeIf(String::isNotBlank)?.let { partial ->
-            AgentViewModel.ChatMessage(
-                fromUser = false,
-                text = partial,
-                failed = true,
-                unconfirmed = true,
-            )
-        },
     )
 }
 
@@ -178,6 +194,7 @@ internal fun agentStreamFailureDiagnostic(phase: String, code: String, elapsedMs
             "AGENT_STORAGE_UNAVAILABLE",
             "CLIENT_EXCEPTION",
             "EMPTY_STREAM",
+            "INVALID_DONE",
             "MODEL_REPLACED_RETRY",
             "NETWORK",
             "STREAM_ERROR",
@@ -418,11 +435,17 @@ class AgentViewModel @Inject constructor(
 
     /** Starts a fresh conversation using the exact web `t-<base36>` thread ID format. */
     fun startNewConversation(): Boolean {
-        if (_state.value.unconfirmedReply != null || _state.value.reviewablePrompt != null) {
-            _state.update { it.copy(error = "Review or dismiss this ambiguous stream before starting a new conversation.") }
+        val current = _state.value
+        if (shouldBlockAgentConversationChange(current)) {
+            val message = if (current.sending) {
+                "Wait for the active reply to finish before starting a new conversation."
+            } else {
+                "Review or dismiss this ambiguous stream before starting a new conversation."
+            }
+            _state.update { if (it.activeThreadId == current.activeThreadId) it.copy(error = message) else it }
             return false
         }
-        if (_state.value.threadDirty) {
+        if (current.threadDirty) {
             _state.update { it.copy(error = "This conversation has unsaved changes. Keep it as a separate copy before starting a new one.") }
             return false
         }
@@ -458,13 +481,19 @@ class AgentViewModel @Inject constructor(
 
 
     fun selectThread(summary: AgentThreadSummaryDto, preserveLocalOnFailure: Boolean = false) {
-        if (_state.value.historyCapability?.supportsWorkerHistory != true) return
-        if (summary.id.isBlank() || summary.id in _state.value.deletingThreadIds) return
-        if (_state.value.unconfirmedReply != null || _state.value.reviewablePrompt != null) {
-            _state.update { it.copy(error = "Review or dismiss this ambiguous stream before switching conversations.") }
+        val current = _state.value
+        if (current.historyCapability?.supportsWorkerHistory != true) return
+        if (summary.id.isBlank() || summary.id in current.deletingThreadIds) return
+        if (shouldBlockAgentConversationChange(current)) {
+            val message = if (current.sending) {
+                "Wait for the active reply to finish before switching conversations."
+            } else {
+                "Review or dismiss this ambiguous stream before switching conversations."
+            }
+            _state.update { if (it.activeThreadId == current.activeThreadId) it.copy(error = message) else it }
             return
         }
-        if (!preserveLocalOnFailure && _state.value.threadDirty) {
+        if (!preserveLocalOnFailure && current.threadDirty) {
             _state.update { it.copy(error = "This conversation has unsaved changes. Keep it as a separate copy before switching.") }
             return
         }
@@ -1585,6 +1614,7 @@ class AgentViewModel @Inject constructor(
                         assistStreamFailureMessage(responseLanguage, "STREAM_INTERRUPTED"),
                     ),
                     elapsedMs = elapsedMs,
+                    responseLanguage = responseLanguage,
                 ) as AgentStreamOutcome.Failed
                 AtlasLogBuffer.log(
                     "AGENT",
@@ -1608,6 +1638,7 @@ class AgentViewModel @Inject constructor(
                         assistStreamFailureMessage(responseLanguage, "STREAM_ERROR"),
                     ),
                     elapsedMs = elapsedMs,
+                    responseLanguage = responseLanguage,
                 ) as AgentStreamOutcome.Failed
                 AtlasLogBuffer.log(
                     "AGENT",
@@ -1635,7 +1666,7 @@ class AgentViewModel @Inject constructor(
                 return@launch
             }
             val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
-            when (val outcome = resolveAgentStreamOutcome(_state.value.streamingReply, result, elapsedMs)) {
+            when (val outcome = resolveAgentStreamOutcome(_state.value.streamingReply, result, elapsedMs, responseLanguage)) {
                 is AgentStreamOutcome.Failed -> {
                     val failure = outcome.failure
                     val failurePhase = when {

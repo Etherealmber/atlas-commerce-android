@@ -777,9 +777,10 @@ class CommerceRepository @Inject constructor(
                             tool?.let(onTool)
                         }
                         "done" -> {
-                            completed = runCatching {
-                                moshi.adapter(AssistChatResponseDto::class.java).fromJson(frame.data)
-                            }.getOrNull()
+                            when (val done = parseAssistDoneFrame(frame.data, moshi, responseLanguage)) {
+                                is ApiResult.Success -> completed = done.data
+                                is ApiResult.Failure -> streamFailure = done
+                            }
                         }
                         "error" -> {
                             val json = runCatching { JSONObject(frame.data) }.getOrNull()

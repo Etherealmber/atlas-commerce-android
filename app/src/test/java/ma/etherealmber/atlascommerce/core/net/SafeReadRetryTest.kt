@@ -111,13 +111,30 @@ class SafeReadRetryTest {
     }
 
     @Test
-    fun apiErrorDetailsKeepOnlyBoundedMachineCodes() {
+    fun diagnosticApiErrorCodesKeepKnownValuesAndCategorizeUnrecognizedValues() {
+        assertEquals("INVALID_SESSION", safeDiagnosticApiErrorCode("INVALID_SESSION"))
+        assertEquals("STREAM_ERROR", safeDiagnosticApiErrorCode("stream_error"))
+        assertEquals("OTHER", safeDiagnosticApiErrorCode("CUSTOMER_4827_PRIVATE_TOKEN"))
+        assertEquals(null, safeDiagnosticApiErrorCode("  "))
+    }
+
+    @Test
+    fun apiErrorDetailsKeepOnlyAllowlistedMachineCodes() {
         val details = diagnosticApiErrorDetails(
             """{"code":"INVALID_SESSION","error":"expired","message":"Please sign in again","debug":"ignored"}""",
         )
         assertEquals("code=INVALID_SESSION", details)
         assertFalse(details.contains("expired"))
         assertFalse(details.contains("Please sign in again"))
+    }
+
+    @Test
+    fun apiErrorDetailsReplaceUnrecognizedServerCodesWithGenericCategory() {
+        val privateCode = "CUSTOMER_4827_PRIVATE_TOKEN"
+        val details = diagnosticApiErrorDetails("""{"code":"$privateCode","message":"ignored"}""")
+
+        assertEquals("code=OTHER", details)
+        assertFalse(details.contains(privateCode))
     }
 
     @Test

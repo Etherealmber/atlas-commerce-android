@@ -12,6 +12,7 @@ import ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer
 import org.json.JSONObject
 import retrofit2.HttpException
 import ma.etherealmber.atlascommerce.core.net.ApiProvider
+import ma.etherealmber.atlascommerce.core.net.safeDiagnosticApiErrorCode
 import ma.etherealmber.atlascommerce.core.net.TokenHolder
 import ma.etherealmber.atlascommerce.di.ApplicationScope
 import javax.inject.Inject
@@ -99,20 +100,15 @@ class PushTokenRegistrar @Inject constructor(
                 AtlasLogBuffer.log("PUSH", "FCM device token accepted by selected Worker")
                 true
             } else {
-                val detail = AtlasLogBuffer.sanitize(result.code ?: result.error ?: result.message.orEmpty()).take(160)
-                AtlasLogBuffer.log("PUSH", "Worker did not confirm FCM token registration: ${detail.ifBlank { "empty response" }}", "ERROR")
+                val code = safeDiagnosticApiErrorCode(result.code) ?: "OTHER"
+                AtlasLogBuffer.log("PUSH", "Worker did not confirm FCM token registration: code=$code", "ERROR")
                 false
             }
         } catch (error: HttpException) {
             val body = runCatching { error.response()?.errorBody()?.string().orEmpty() }.getOrDefault("")
             val payload = runCatching { JSONObject(body) }.getOrNull()
-            val detail = AtlasLogBuffer.sanitize(
-                payload?.optString("code")?.takeIf { it.isNotBlank() }
-                    ?: payload?.optString("error")?.takeIf { it.isNotBlank() }
-                    ?: payload?.optString("message")?.takeIf { it.isNotBlank() }
-                    ?: "no server error detail",
-            ).take(160)
-            AtlasLogBuffer.log("PUSH", "FCM token registration failed: HTTP ${error.code()}; $detail", "ERROR")
+            val code = safeDiagnosticApiErrorCode(payload?.optString("code")?.takeIf { it.isNotBlank() }) ?: "OTHER"
+            AtlasLogBuffer.log("PUSH", "FCM token registration failed: HTTP ${error.code()}; code=$code", "ERROR")
             false
         } catch (error: Exception) {
             AtlasLogBuffer.log("PUSH", "FCM token registration failed: ${error.javaClass.simpleName}", "ERROR")

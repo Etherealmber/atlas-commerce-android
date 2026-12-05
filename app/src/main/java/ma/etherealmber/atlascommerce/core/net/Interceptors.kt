@@ -265,16 +265,61 @@ internal fun diagnosticPath(encodedPath: String): String =
         "${match.groupValues[1]}[REDACTED]"
     }
 
-private val SAFE_API_ERROR_CODE = Regex("[A-Z0-9_]{1,64}")
+private val SAFE_API_ERROR_CODES = setOf(
+    "AGENT_AUDIT_UNAVAILABLE",
+    "AGENT_KNOWLEDGE_UNAVAILABLE",
+    "AGENT_QUOTA",
+    "AGENT_QUOTA_UNAVAILABLE",
+    "AGENT_SAFETY_UNAVAILABLE",
+    "AGENT_STORAGE_UNAVAILABLE",
+    "APP_UPDATE_REQUIRED",
+    "BAD_OTP",
+    "BAD_PASSWORD",
+    "DEMO_DISABLED",
+    "DEMO_EXPIRED",
+    "DEMO_QUOTA",
+    "DEMO_UNAVAILABLE",
+    "DEVICE_REVOKED",
+    "FORBIDDEN",
+    "INVALID_DONE",
+    "INVALID_SESSION",
+    "NETWORK",
+    "NOT_ATLAS",
+    "NOT_FOUND",
+    "OTP_EXPIRED",
+    "OTP_NOT_REQUESTED",
+    "OTP_REQUIRED",
+    "PASSWORD_CHANGED",
+    "PASSWORD_REQUIRED",
+    "RATE_LIMITED",
+    "ROLE_CHANGED",
+    "SESSION_EXPIRED",
+    "SESSION_REVOKED",
+    "STREAM_ERROR",
+    "STREAM_INCOMPLETE",
+    "TLS",
+    "TURNSTILE_FAILED",
+    "UNAUTHORIZED",
+    "UNKNOWN",
+    "USER_DEACTIVATED",
+    "VALIDATION",
+)
 
-/** Keep only a bounded top-level machine code; messages may contain provider or customer data. */
+/** Return only an enumerated code or a generic category for untrusted server values. */
+internal fun safeDiagnosticApiErrorCode(code: String?): String? {
+    val candidate = code?.trim()?.takeIf(String::isNotBlank) ?: return null
+    if (candidate.length > 64) return "OTHER"
+    val normalized = candidate.uppercase(Locale.ROOT)
+    return if (normalized in SAFE_API_ERROR_CODES) normalized else "OTHER"
+}
+
+/** Log only enumerated machine codes; arbitrary server fields can contain customer data or secrets. */
 internal fun diagnosticApiErrorDetails(responseBody: String): String {
     val code = runCatching {
         val root = JsonReader.of(Buffer().writeUtf8(responseBody)).readJsonValue() as? Map<*, *>
         root?.get("code") as? String
-    }.getOrNull() ?: return ""
-    val safeCode = code.uppercase(Locale.ROOT).takeIf { SAFE_API_ERROR_CODE.matches(it) } ?: return ""
-    return "code=$safeCode"
+    }.getOrNull()
+    return safeDiagnosticApiErrorCode(code)?.let { "code=$it" }.orEmpty()
 }
 
 private const val SLOW_NETWORK_EVENT_MS = 1_000L
@@ -412,7 +457,7 @@ class SessionGuardInterceptor(
             if (expired || (response.code == 403 && revoked)) {
                 ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
                     tag = "AUTH",
-                    message = "Session guard received HTTP ${response.code} for ${diagnosticPath(request.url.encodedPath)}; code=${code ?: "missing"}; ending the authenticated session",
+                    message = "Session guard received HTTP ${response.code} for ${diagnosticPath(request.url.encodedPath)}; code=${safeDiagnosticApiErrorCode(code) ?: "missing"}; ending the authenticated session",
                     level = "WARN",
                 )
                 val serverMessage = ERROR_MESSAGE_REGEX.find(errorBody)?.groupValues?.getOrNull(1)

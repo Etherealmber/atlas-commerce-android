@@ -73,6 +73,19 @@ class AssistSseFrameParserTest {
             "The Atlas Agent reply was not confirmed. Tools may already have run.",
             incomplete.message,
         )
+
+        val moshi = Moshi.Builder().build()
+        val validDone = parseAssistDoneFrame("{\"reply\":\"authoritative\"}", moshi, AppLanguage.ENGLISH)
+        assertEquals(ApiResult.Success(AssistChatResponseDto(reply = "authoritative")), validDone)
+        listOf("{}", "{\"reply\":\"\"}", "{\"reply\":\"  \\t\\n\"}").forEach { payload ->
+            val malformedDone = parseAssistDoneFrame(payload, moshi, AppLanguage.ENGLISH) as ApiResult.Failure
+            assertEquals("INVALID_DONE", malformedDone.code)
+            assertEquals("The Atlas Agent reply was not confirmed. Tools may already have run.", malformedDone.message)
+        }
+        assertEquals(
+            "INVALID_DONE",
+            (finishAssistSse(AssistChatResponseDto(), null, AppLanguage.ENGLISH) as ApiResult.Failure).code,
+        )
     }
 
     @Test
