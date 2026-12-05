@@ -26,6 +26,7 @@ import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
 import javax.net.ssl.SSLException
 
 internal fun decodeJsonString(value: String): String {
