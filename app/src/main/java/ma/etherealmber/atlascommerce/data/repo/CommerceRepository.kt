@@ -751,20 +751,17 @@ class CommerceRepository @Inject constructor(
                 if (!response.isSuccessful) {
                     val raw = response.errorBody()?.use { it.string() }.orEmpty()
                     val payload = runCatching { moshi.adapter(ApiErrorPayload::class.java).fromJson(raw) }.getOrNull()
-                    val code = payload?.code ?: "HTTP_${response.code()}"
-                    val workerMessage = payload?.error ?: payload?.message
-                    val message = if (response.code() == 503) {
-                        agentUnavailableMessage(code, workerMessage)
-                    } else {
-                        workerMessage ?: "Atlas Agent indisponible (${response.code()})."
-                    }
+                    val code = safeAssistStreamCode(payload?.code, "HTTP_${response.code()}")
                     return@withContext ApiResult.Failure(
                         code = code,
-                        message = message,
+                        message = assistStreamFailureMessage(responseLanguage, code, response.code()),
                         httpStatus = response.code(),
                     )
                 }
-                val body = response.body() ?: return@withContext ApiResult.Failure("EMPTY_STREAM", "Le serveur n'a pas ouvert le flux Atlas Agent.")
+                val body = response.body() ?: return@withContext ApiResult.Failure(
+                    "EMPTY_STREAM",
+                    assistStreamFailureMessage(responseLanguage, "EMPTY_STREAM"),
+                )
                 var completed: AssistChatResponseDto? = null
                 var streamFailure: ApiResult.Failure? = null
                 val frameParser = AssistSseFrameParser { frame ->
@@ -780,15 +777,17 @@ class CommerceRepository @Inject constructor(
                             tool?.let(onTool)
                         }
                         "done" -> {
-                            completed = runCatching {
-                                moshi.adapter(AssistChatResponseDto::class.java).fromJson(frame.data)
-                            }.getOrNull()
+                            when (val done = parseAssistDoneFrame(frame.data, moshi, responseLanguage)) {
+                                is ApiResult.Success -> completed = done.data
+                                is ApiResult.Failure -> streamFailure = done
+                            }
                         }
                         "error" -> {
                             val json = runCatching { JSONObject(frame.data) }.getOrNull()
+                            val code = safeAssistStreamCode(json?.optString("code"))
                             streamFailure = ApiResult.Failure(
-                                code = json?.optString("code")?.takeIf { it.isNotBlank() } ?: "STREAM_ERROR",
-                                message = json?.optString("error")?.takeIf { it.isNotBlank() } ?: "Erreur du flux Atlas Agent.",
+                                code = code,
+                                message = assistStreamFailureMessage(responseLanguage, code),
                             )
                         }
                         else -> Unit // Unknown event names are forward-compatible and ignored.
@@ -801,13 +800,19 @@ class CommerceRepository @Inject constructor(
                     }
                     frameParser.finish()
                 }
-                finishAssistSse(completed, streamFailure)
+                finishAssistSse(completed, streamFailure, responseLanguage)
             } catch (c: CancellationException) {
                 throw c
-            } catch (e: IOException) {
-                ApiResult.Failure(ApiRunner.CODE_NETWORK, e.message ?: "Connexion au flux Atlas Agent interrompue.")
-            } catch (t: Throwable) {
-                ApiResult.Failure("STREAM_ERROR", t.message ?: "Impossible de lire la réponse Atlas Agent.")
+            } catch (_: IOException) {
+                ApiResult.Failure(
+                    ApiRunner.CODE_NETWORK,
+                    assistStreamFailureMessage(responseLanguage, ApiRunner.CODE_NETWORK),
+                )
+            } catch (_: Throwable) {
+                ApiResult.Failure(
+                    "STREAM_ERROR",
+                    assistStreamFailureMessage(responseLanguage, "STREAM_ERROR"),
+                )
             }
         }
     }

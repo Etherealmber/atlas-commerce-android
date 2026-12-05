@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ma.etherealmber.atlascommerce.core.net.ApiResult
+import ma.etherealmber.atlascommerce.core.net.safeDiagnosticApiErrorCode
 import ma.etherealmber.atlascommerce.core.net.ServerUrl
 import ma.etherealmber.atlascommerce.data.model.DemoConfigDto
 import ma.etherealmber.atlascommerce.data.repo.AuthRepository
@@ -217,7 +218,7 @@ class LoginViewModel @Inject constructor(
         retryAfterSeconds: Long? = null,
         serverMessage: String? = null,
     ): String {
-        AtlasLogBuffer.log("AUTH", "Authentication rejected: code=$code; http=${httpStatus ?: "none"}", "WARN")
+        AtlasLogBuffer.log("AUTH", "Authentication rejected: code=${safeDiagnosticApiErrorCode(code) ?: "missing"}; http=${httpStatus ?: "none"}", "WARN")
         if (code.startsWith("DEMO_")) {
             serverMessage?.takeIf(String::isNotBlank)?.let { return it }
             return when (code) {
@@ -271,7 +272,7 @@ class LoginViewModel @Inject constructor(
                 )
             ) {
                 is ApiResult.Failure -> {
-                    AtlasLogBuffer.log("AUTH", "Sign-in rejected: code=${result.code}; http=${result.httpStatus ?: "none"}", "WARN")
+                    AtlasLogBuffer.log("AUTH", "Sign-in rejected: code=${safeDiagnosticApiErrorCode(result.code) ?: "missing"}; http=${result.httpStatus ?: "none"}", "WARN")
                     _state.update {
                         it.copy(
                             loading = false,
@@ -323,7 +324,7 @@ class LoginViewModel @Inject constructor(
                 )
             ) {
                 is ApiResult.Failure -> {
-                    AtlasLogBuffer.log("AUTH", "OTP verification rejected: code=${result.code}; http=${result.httpStatus ?: "none"}", "WARN")
+                    AtlasLogBuffer.log("AUTH", "OTP verification rejected: code=${safeDiagnosticApiErrorCode(result.code) ?: "missing"}; http=${result.httpStatus ?: "none"}", "WARN")
                     _state.update {
                         it.copy(
                             loading = false,

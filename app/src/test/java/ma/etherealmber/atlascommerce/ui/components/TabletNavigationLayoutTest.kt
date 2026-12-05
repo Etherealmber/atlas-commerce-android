@@ -1,5 +1,6 @@
 package ma.etherealmber.atlascommerce.ui.components
 
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,12 +8,12 @@ import org.junit.Test
 
 class TabletNavigationLayoutTest {
     @Test
-    fun `sidebar width matches the shell breakpoints`() {
-        assertEquals(0, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 599, collapsed = false))
-        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 600, collapsed = false))
-        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 839, collapsed = false))
-        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 840, collapsed = false))
-        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 1200, collapsed = true))
+    fun `sidebar width follows breakpoints without a user collapse control`() {
+        assertEquals(0, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 599))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 600))
+        assertEquals(76, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 839))
+        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 840))
+        assertEquals(264, TabletNavigationLayout.sidebarWidthDp(windowWidthDp = 1200))
     }
 
     @Test
@@ -75,6 +76,41 @@ class TabletNavigationLayoutTest {
             TabletNavigationLayout.shouldUseScaffoldContentTopInset(
                 isTablet = false,
                 hasPinnedTopBar = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `pinned toolbar inset applies to page content but not sidebar`() {
+        val statusBarInset = 24.dp
+        val pinnedToolbarInset = 80.dp
+
+        assertEquals(
+            pinnedToolbarInset,
+            TabletNavigationLayout.pageContentTopInsetDp(
+                isTablet = true,
+                hasPinnedTopBar = true,
+                safeTopInset = statusBarInset,
+                scaffoldTopInset = pinnedToolbarInset,
+            ),
+        )
+        assertEquals(statusBarInset, TabletNavigationLayout.sidebarContentTopInsetDp(statusBarInset))
+        assertEquals(
+            statusBarInset,
+            TabletNavigationLayout.pageContentTopInsetDp(
+                isTablet = true,
+                hasPinnedTopBar = false,
+                safeTopInset = statusBarInset,
+                scaffoldTopInset = pinnedToolbarInset,
+            ),
+        )
+        assertEquals(
+            statusBarInset,
+            TabletNavigationLayout.pageContentTopInsetDp(
+                isTablet = false,
+                hasPinnedTopBar = true,
+                safeTopInset = statusBarInset,
+                scaffoldTopInset = pinnedToolbarInset,
             ),
         )
     }

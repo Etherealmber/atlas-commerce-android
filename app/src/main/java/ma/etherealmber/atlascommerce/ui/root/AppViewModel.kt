@@ -33,6 +33,7 @@ import ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer
 import ma.etherealmber.atlascommerce.core.diagnostics.CrashReportConsent
 import ma.etherealmber.atlascommerce.core.net.ApiProvider
 import ma.etherealmber.atlascommerce.core.net.ApiResult
+import ma.etherealmber.atlascommerce.core.net.safeDiagnosticApiErrorCode
 import ma.etherealmber.atlascommerce.core.net.ProbeReport
 import ma.etherealmber.atlascommerce.core.net.ServerProbe
 import ma.etherealmber.atlascommerce.core.net.SessionEvents
@@ -1031,7 +1032,7 @@ class AppViewModel @Inject constructor(
             )
             is ApiResult.Failure -> AtlasLogBuffer.log(
                 "REPORT",
-                "Report submission failed: code=${result.code} http=${result.httpStatus ?: "none"} message=${result.message}",
+                "Report submission failed: code=${safeDiagnosticApiErrorCode(result.code) ?: "missing"} http=${result.httpStatus ?: "none"} message=${result.message}",
                 "ERROR",
             )
         }

@@ -3,12 +3,92 @@ package ma.etherealmber.atlascommerce.ui.screens.agent
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
 import ma.etherealmber.atlascommerce.data.model.AssistProposalDto
 import ma.etherealmber.atlascommerce.data.model.AssistToolTraceDto
+import ma.etherealmber.atlascommerce.core.AppLanguage
+import ma.etherealmber.atlascommerce.core.net.ApiResult
 import com.squareup.moshi.Moshi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentStreamingTest {
+
+    @Test
+    fun `tokens followed by an error remain a local unconfirmed partial with a separate failure`() {
+        val outcome = resolveAgentStreamOutcome(
+            provisionalReply = "partial output",
+            result = ApiResult.Failure("STREAM_ERROR", "Safe failure copy"),
+            elapsedMs = 250L,
+        )
+
+        assertTrue(outcome is AgentStreamOutcome.Failed)
+        val failed = outcome as AgentStreamOutcome.Failed
+        assertEquals("Safe failure copy", failed.failure.message)
+        assertEquals("partial output", failed.unconfirmedReply?.text)
+        assertTrue(failed.unconfirmedReply?.unconfirmed == true)
+        assertTrue(failed.unconfirmedReply?.failed == true)
+        // Failed outcomes never carry a completed assistant message for persistence.
+        assertFalse(outcome is AgentStreamOutcome.Completed)
+    }
+
+    @Test
+    fun `error before any token creates no partial reply`() {
+        val outcome = resolveAgentStreamOutcome(
+            provisionalReply = "",
+            result = ApiResult.Failure("STREAM_ERROR", "Safe failure copy"),
+            elapsedMs = 100L,
+        ) as AgentStreamOutcome.Failed
+
+        assertEquals("Safe failure copy", outcome.failure.message)
+        assertNull(outcome.unconfirmedReply)
+    }
+
+    @Test
+    fun `blank done reply is a failure and streamed text remains unconfirmed`() {
+        val outcome = resolveAgentStreamOutcome(
+            provisionalReply = "partial output",
+            result = ApiResult.Success(AssistChatResponseDto()),
+            elapsedMs = 200L,
+            responseLanguage = AppLanguage.ENGLISH,
+        ) as AgentStreamOutcome.Failed
+
+        assertEquals("INVALID_DONE", outcome.failure.code)
+        assertEquals("The Atlas Agent reply was not confirmed. Tools may already have run.", outcome.failure.message)
+        assertEquals("partial output", outcome.unconfirmedReply?.text)
+        assertTrue(outcome.unconfirmedReply?.unconfirmed == true)
+    }
+
+    @Test
+    fun `sending and unresolved recovery state block conversation changes`() {
+        val partialReply = AgentViewModel.ChatMessage(fromUser = false, text = "partial", unconfirmed = true)
+
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(sending = true)))
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(unconfirmedReply = partialReply)))
+        assertTrue(shouldBlockAgentConversationChange(AgentViewModel.UiState(reviewablePrompt = "submitted prompt")))
+        assertFalse(shouldBlockAgentConversationChange(AgentViewModel.UiState()))
+    }
+
+    @Test
+    fun `stream failure diagnostics contain only allowlisted phase code and timing`() {
+        assertEquals(
+            "[agent-stream-failed] phase=stream code=OTHER elapsed_ms=250",
+            agentStreamFailureDiagnostic("customer data", "PRIVATE_VALUE", 250L),
+        )
+    }
+
+    @Test
+    fun `successful done confirms only the authoritative final reply`() {
+        val outcome = resolveAgentStreamOutcome(
+            provisionalReply = "provisional fragment",
+            result = ApiResult.Success(AssistChatResponseDto(reply = "final done reply")),
+            elapsedMs = 400L,
+        ) as AgentStreamOutcome.Completed
+
+        assertEquals("final done reply", outcome.reply.text)
+        assertFalse(outcome.reply.unconfirmed)
+        assertNull(outcome.reply.failed)
+    }
 
     @Test
     fun `done reply replaces provisional tokens without duplication`() {

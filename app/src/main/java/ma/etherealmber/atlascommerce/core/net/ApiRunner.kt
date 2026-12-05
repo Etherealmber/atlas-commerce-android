@@ -171,13 +171,13 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
             payloadSeconds = payload?.retryAfterSeconds,
         )
         val message = when {
+            status in 500..599 -> defaultMessage(status)
             payload?.code?.startsWith("DEMO_") == true -> failureMessage(
                 payload.code.orEmpty(),
                 payload.error,
                 payload.message,
                 defaultMessage(status),
             )
-            status in 500..599 -> "Une erreur du service est survenue. Réessayez plus tard."
             else -> (payload?.error ?: payload?.message ?: defaultMessage(status)).take(240)
         }
         return ApiResult.Failure(

@@ -99,6 +99,7 @@ fun AtlasAnimatedBrand(
     height: Dp = 30.dp,
     tint: Color,
     markOnly: Boolean = false,
+    interactive: Boolean = true,
     onClick: () -> Unit = {},
     morphKey: Any? = null,
     animateWhenVisible: Boolean = false,
@@ -238,6 +239,18 @@ fun AtlasAnimatedBrand(
     } else {
         modifier.height(height).aspectRatio(AtlasWordmarkPaths.VIEWPORT_WIDTH / AtlasWordmarkPaths.VIEWPORT_HEIGHT)
     }
+    val tapModifier = if (interactive) {
+        Modifier.clickable(
+            interactionSource = tapSource,
+            indication = null,
+            onClick = {
+                if (introComplete) {
+                    if (motionEnabled) tapGeneration++
+                    onClick()
+                }
+            },
+        )
+    } else Modifier
     Canvas(
         modifier = canvasModifier
             .then(visibilityModifier)
@@ -255,16 +268,7 @@ fun AtlasAnimatedBrand(
                     tapGeneration = tapGeneration,
                 )
             }
-            .clickable(
-                interactionSource = tapSource,
-                indication = null,
-                onClick = {
-                    if (introComplete) {
-                        if (motionEnabled) tapGeneration++
-                        onClick()
-                    }
-                },
-            ),
+            .then(tapModifier),
     ) {
         val factor = size.height / AtlasWordmarkPaths.VIEWPORT_HEIGHT
         val markScale = if (markOnly) size.minDimension / AtlasMarkGeometry.VIEWPORT_SIZE else factor

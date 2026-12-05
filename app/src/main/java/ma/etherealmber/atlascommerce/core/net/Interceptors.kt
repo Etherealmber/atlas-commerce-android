@@ -23,8 +23,10 @@ import java.net.Proxy
 import java.net.ProtocolException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.inject.Inject
 import javax.net.ssl.SSLException
 
 internal fun decodeJsonString(value: String): String {
@@ -264,24 +266,62 @@ internal fun diagnosticPath(encodedPath: String): String =
         "${match.groupValues[1]}[REDACTED]"
     }
 
-private val API_ERROR_FIELD = Regex("\\\"(code|error|message)\\\"\\s*:\\s*\\\"([^\\\"]{1,400})\\\"", RegexOption.IGNORE_CASE)
+private val SAFE_API_ERROR_CODES = setOf(
+    "AGENT_AUDIT_UNAVAILABLE",
+    "AGENT_KNOWLEDGE_UNAVAILABLE",
+    "AGENT_QUOTA",
+    "AGENT_QUOTA_UNAVAILABLE",
+    "AGENT_SAFETY_UNAVAILABLE",
+    "AGENT_STORAGE_UNAVAILABLE",
+    "APP_UPDATE_REQUIRED",
+    "BAD_OTP",
+    "BAD_PASSWORD",
+    "DEMO_DISABLED",
+    "DEMO_EXPIRED",
+    "DEMO_QUOTA",
+    "DEMO_UNAVAILABLE",
+    "DEVICE_REVOKED",
+    "FORBIDDEN",
+    "INVALID_DONE",
+    "INVALID_SESSION",
+    "NETWORK",
+    "NOT_ATLAS",
+    "NOT_FOUND",
+    "OTP_EXPIRED",
+    "OTP_NOT_REQUESTED",
+    "OTP_REQUIRED",
+    "PASSWORD_CHANGED",
+    "PASSWORD_REQUIRED",
+    "RATE_LIMITED",
+    "ROLE_CHANGED",
+    "SESSION_EXPIRED",
+    "SESSION_REVOKED",
+    "STREAM_ERROR",
+    "STREAM_INCOMPLETE",
+    "TLS",
+    "TURNSTILE_FAILED",
+    "UNAUTHORIZED",
+    "UNKNOWN",
+    "USER_DEACTIVATED",
+    "VALIDATION",
+)
 
-/** Decode a JSON string value before applying path redaction so escaped slashes cannot bypass it. */
-private fun decodeDiagnosticJsonString(encodedValue: String): String? = runCatching {
-    JsonReader.of(Buffer().writeUtf8("\"$encodedValue\"")).readJsonValue() as? String
-}.getOrNull()
+/** Return only an enumerated code or a generic category for untrusted server values. */
+internal fun safeDiagnosticApiErrorCode(code: String?): String? {
+    val candidate = code?.trim()?.takeIf(String::isNotBlank) ?: return null
+    if (candidate.length > 64) return "OTHER"
+    val normalized = candidate.uppercase(Locale.ROOT)
+    return if (normalized in SAFE_API_ERROR_CODES) normalized else "OTHER"
+}
 
-/** Extract only short API error fields and redact any QR-session token before log ingestion. */
-internal fun diagnosticApiErrorDetails(responseBody: String): String =
-    API_ERROR_FIELD.findAll(responseBody)
-        .mapNotNull { match ->
-            val key = match.groupValues[1]
-            val decodedValue = decodeDiagnosticJsonString(match.groupValues[2]) ?: return@mapNotNull null
-            val value = diagnosticPath(decodedValue.trim()).take(180)
-            value.takeIf(String::isNotBlank)?.let { "$key=$it" }
-        }
-        .take(3)
-        .joinToString("; ")
+/** Log only enumerated machine codes; arbitrary server fields can contain customer data or secrets. */
+internal fun diagnosticApiErrorDetails(responseBody: String): String {
+    val code = runCatching {
+        val root = JsonReader.of(Buffer().writeUtf8(responseBody)).readJsonValue() as? Map<*, *>
+        root?.get("code") as? String
+    }.getOrNull()
+    return safeDiagnosticApiErrorCode(code)?.let { "code=$it" }.orEmpty()
+}
 
 private const val SLOW_NETWORK_EVENT_MS = 1_000L
 private const val SLOW_CALL_EVENT_MS = 3_000L
@@ -328,20 +368,33 @@ class SafeReadRetryInterceptor : Interceptor {
  * `X-Device-Fingerprint` is required by `/api/auth/me` and every authenticated
  * route because sessions are bound to the device.
  */
-class AtlasHeaderInterceptor(
+class AtlasHeaderInterceptor internal constructor(
     private val tokenHolder: TokenHolder,
-    private val deviceIdentity: DeviceIdentity,
+    private val deviceFingerprint: () -> String,
+    private val userAgent: () -> String,
 ) : Interceptor {
+
+    @Inject
+    constructor(tokenHolder: TokenHolder, deviceIdentity: DeviceIdentity) : this(
+        tokenHolder = tokenHolder,
+        deviceFingerprint = { deviceIdentity.fingerprintForRequest() },
+        userAgent = { deviceIdentity.userAgent },
+    )
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val incomingRequest = chain.request()
         val explicitAuthorization = incomingRequest.header("Authorization")
         val request = incomingRequest.newBuilder()
-            .header("Accept", "application/json")
+            .apply {
+                // Retrofit's endpoint-level Accept is authoritative (notably for SSE).
+                if (incomingRequest.header("Accept").isNullOrBlank()) {
+                    header("Accept", "application/json")
+                }
+            }
             .header("X-Atlas-Client", incomingRequest.header("X-Atlas-Client") ?: "android")
             .addAtlasAppVersionHeaders()
-            .header("X-Device-Fingerprint", deviceIdentity.fingerprintForRequest())
-            .header("User-Agent", deviceIdentity.userAgent)
+            .header("X-Device-Fingerprint", deviceFingerprint())
+            .header("User-Agent", userAgent())
             .apply {
                 if (explicitAuthorization.isNullOrBlank()) {
                     tokenHolder.token?.takeIf { it.isNotBlank() }?.let {
@@ -366,9 +419,10 @@ class AtlasHeaderInterceptor(
             resp
         } catch (t: Throwable) {
             val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            val category = (t as? IOException)?.let(::networkFailureCategory) ?: t.javaClass.simpleName
             ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
                 tag = "HTTP",
-                message = "${request.method} ${diagnosticPath(request.url.encodedPath)} FAILED (${ms}ms): ${t.javaClass.simpleName}: ${t.message}",
+                message = "${request.method} ${diagnosticPath(request.url.encodedPath)} FAILED (${ms}ms): category=$category",
                 level = "ERROR",
             )
             throw t
@@ -404,7 +458,7 @@ class SessionGuardInterceptor(
             if (expired || (response.code == 403 && revoked)) {
                 ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer.log(
                     tag = "AUTH",
-                    message = "Session guard received HTTP ${response.code} for ${diagnosticPath(request.url.encodedPath)}; code=${code ?: "missing"}; ending the authenticated session",
+                    message = "Session guard received HTTP ${response.code} for ${diagnosticPath(request.url.encodedPath)}; code=${safeDiagnosticApiErrorCode(code) ?: "missing"}; ending the authenticated session",
                     level = "WARN",
                 )
                 val serverMessage = ERROR_MESSAGE_REGEX.find(errorBody)?.groupValues?.getOrNull(1)
