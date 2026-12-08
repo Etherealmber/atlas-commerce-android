@@ -3,7 +3,6 @@ package ma.etherealmber.atlascommerce.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
