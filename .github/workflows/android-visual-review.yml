@@ -10,6 +10,7 @@ on:
       - 'gradle/**'
       - 'scripts/build_android_visual_review.py'
       - 'scripts/run_android_visual_review.sh'
+      - 'scripts/run_android_visual_review_ci.sh'
       - '.github/workflows/android-visual-review.yml'
   workflow_dispatch:
     inputs:
@@ -52,18 +53,13 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell
           df -h / "$ANDROID_HOME"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Capture all primary pages and Balance sections
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disk-size: 2G
-          emulator-boot-timeout: 240
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/run_android_visual_review.sh
+        timeout-minutes: 50
+        shell: bash
+        run: bash scripts/run_android_visual_review_ci.sh
 
       - name: Upload review gallery
         if: always()
