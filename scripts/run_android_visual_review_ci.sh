@@ -79,7 +79,7 @@ report_capture_failure() {
     [[ -s "$CAPTURE_LOG" ]] || return 0
 
     local diagnostics line escaped
-    diagnostics="$(grep -Ei 'FAILURE:|FAILURES!!!|INSTRUMENTATION_FAILED|Exception|Assertion|Error|failed|Timed out|Could not|Unable|No Android screenshots|Execution failed' "$CAPTURE_LOG" | tail -n 12 || true)"
+    diagnostics="$(grep -Ei '^(e:|w:)|error:|warning:|FAILURE:|FAILURES!!!|INSTRUMENTATION_FAILED|Exception|Assertion|failed|Timed out|Could not|Unable|No Android screenshots|Execution failed' "$CAPTURE_LOG" | tail -n 20 || true)"
     if [[ -z "$diagnostics" ]]; then
         diagnostics="$(tail -n 12 "$CAPTURE_LOG")"
     fi
