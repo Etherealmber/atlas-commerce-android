@@ -13,6 +13,7 @@ PROGRESS_LOG="$OUTPUT_DIR/progress.log"
 SDK_LICENSE_LOG="$OUTPUT_DIR/sdk-licenses.log"
 SDKMANAGER_LOG="$OUTPUT_DIR/sdkmanager.log"
 AVDMANAGER_LOG="$OUTPUT_DIR/avdmanager.log"
+ADB_SETUP_LOG="$OUTPUT_DIR/adb-setup.log"
 EMULATOR_PID=""
 
 : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -43,10 +44,23 @@ export PATH="$SDKMANAGER_DIR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
 mkdir -p "$OUTPUT_DIR" "$AVD_HOME"
 rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html \
     "$EMULATOR_LOG" "$CAPTURE_LOG" "$PROGRESS_LOG" "$SDK_LICENSE_LOG" \
-    "$SDKMANAGER_LOG" "$AVDMANAGER_LOG"
+    "$SDKMANAGER_LOG" "$AVDMANAGER_LOG" "$ADB_SETUP_LOG"
+: > "$ADB_SETUP_LOG"
 
 progress() {
     printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$1" | tee -a "$PROGRESS_LOG"
+}
+
+report_progress_tail() {
+    [[ -s "$PROGRESS_LOG" ]] || return 0
+
+    local line escaped
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        escaped="${line//%/%25}"
+        escaped="${escaped//$'\r'/%0D}"
+        printf '::error title=Visual review progress::%s\n' "$escaped"
+    done < <(tail -n 12 "$PROGRESS_LOG")
 }
 
 report_log_diagnostics() {
@@ -101,8 +115,37 @@ report_emulator_diagnostics() {
     fi
 }
 
+run_device_setup() {
+    local description="$1" status
+    shift
+    progress "$description"
+    set +e
+    timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell "$@" >> "$ADB_SETUP_LOG" 2>&1
+    status=$?
+    set -e
+    if (( status != 0 )); then
+        echo "::error title=Android emulator setup failed::$description failed with status $status."
+        report_log_diagnostics "ADB setup diagnostic" "$ADB_SETUP_LOG"
+        report_emulator_diagnostics
+        report_progress_tail
+        return "$status"
+    fi
+    progress "$description completed"
+}
+
+handle_unexpected_failure() {
+    local status="$1" line="${BASH_LINENO[0]:-unknown}"
+    trap - ERR
+    echo "::error title=Unexpected Android visual-review setup failure::Command failed with status $status near line $line."
+    report_progress_tail
+    report_log_diagnostics "ADB setup diagnostic" "$ADB_SETUP_LOG"
+    report_emulator_diagnostics
+    exit "$status"
+}
+
 report_capture_failure() {
-    report_log_diagnostics "Visual review progress" "$PROGRESS_LOG"
+    report_progress_tail
+    report_log_diagnostics "ADB setup diagnostic" "$ADB_SETUP_LOG"
     [[ -s "$CAPTURE_LOG" ]] || return 0
 
     local diagnostics line escaped
@@ -128,6 +171,8 @@ report_capture_failure() {
         } >> "$GITHUB_STEP_SUMMARY"
     fi
 }
+
+trap 'handle_unexpected_failure "$?"' ERR
 
 cd "$ROOT"
 AVD_PACKAGE="system-images;android-${API_LEVEL};google_apis;x86_64"
@@ -238,10 +283,10 @@ if [[ "$emulator_ready" != true ]]; then
 fi
 progress "Android emulator reached sys.boot_completed"
 
-timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell input keyevent 82 >/dev/null
-timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell settings put global window_animation_scale 0.0 >/dev/null
-timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell settings put global transition_animation_scale 0.0 >/dev/null
-timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell settings put global animator_duration_scale 0.0 >/dev/null
+run_device_setup "Dismissing the emulator keyguard" input keyevent 82 || exit $?
+run_device_setup "Disabling window animations" settings put global window_animation_scale 0.0 || exit $?
+run_device_setup "Disabling transition animations" settings put global transition_animation_scale 0.0 || exit $?
+run_device_setup "Disabling animator duration scale" settings put global animator_duration_scale 0.0 || exit $?
 
 progress "Starting APK build and Android UI capture"
 set +e
