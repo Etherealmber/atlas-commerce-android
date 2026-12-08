@@ -111,7 +111,7 @@ class VisualReviewCaptureTest {
             capture(device, outputDir, captured, "scan", "Scan", "Main navigation")
 
             clickDock(device, "Balance", "الرصيد")
-            waitForAnyText("Balance", "الرصيد")
+            waitForAnyText("Cash flow", "Trésorerie", "الخزينة")
             clickText(device, "Transactions", "Mouvements", "الحركات")
             waitForAnyText("Recent transactions", "Transactions récentes", "الحركات الأخيرة")
             capture(device, outputDir, captured, "balance-movements", "Balance · transactions", "Balance")
