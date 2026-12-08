@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import kotlinx.coroutines.runBlocking
@@ -360,39 +361,59 @@ class VisualReviewCaptureTest {
     }
 
     private fun scrollToBalanceTop(device: UiDevice) {
+        val headingLabels = listOf("Cash flow", "Trésorerie", "الخزينة")
         markProgress("Scrolling Balance content to the top")
-        repeat(8) {
-            device.swipe(
-                device.displayWidth / 2,
-                device.displayHeight / 3,
-                device.displayWidth / 2,
-                device.displayHeight * 4 / 5,
-                6,
-            )
-            device.waitForIdle()
-            SystemClock.sleep(250L)
+        for (attempt in 0 until 12) {
+            if (headingLabels.any { label -> hasVisibleText(device, label) }) {
+                markProgress("Balance heading is visible at the top")
+                return
+            }
+            if (!scrollContent(device, Direction.UP)) break
         }
+        markProgress("Finished scrolling Balance content toward the top")
     }
 
     private fun scrollUntilTextVisible(device: UiDevice, vararg labels: String) {
         val labelSummary = labels.joinToString(" / ")
         markProgress("Scrolling to screen text: $labelSummary")
-        repeat(8) { attempt ->
-            if (labels.any { label -> hasVisibleText(device, label) }) {
-                markProgress("Found screen text after scrolling: $labelSummary")
-                return
+        for (direction in listOf(Direction.DOWN, Direction.UP)) {
+            for (attempt in 0 until 12) {
+                if (labels.any { label -> hasVisibleText(device, label) }) {
+                    markProgress("Found screen text after scrolling: $labelSummary")
+                    return
+                }
+                if (!scrollContent(device, direction)) {
+                    markProgress("Reached a scroll boundary while looking for: $labelSummary")
+                    break
+                }
             }
-            device.swipe(
-                device.displayWidth / 2,
-                device.displayHeight * 4 / 5,
-                device.displayWidth / 2,
-                device.displayHeight / 3,
-                6,
-            )
-            device.waitForIdle()
-            SystemClock.sleep(250L)
-            if (attempt == 7) markProgress("Reached the scroll limit while looking for: $labelSummary")
         }
+        if (labels.any { label -> hasVisibleText(device, label) }) {
+            markProgress("Found screen text after scrolling: $labelSummary")
+            return
+        }
+        markProgress("Reached the scroll limit while looking for: $labelSummary")
+    }
+
+    private fun scrollContent(device: UiDevice, direction: Direction): Boolean {
+        val scrollable = findObjectsSafely(device, By.scrollable(true))
+            .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
+            .maxByOrNull { (_, bounds) -> bounds.width().toLong() * bounds.height() }
+            ?.first
+        val accessibilityScrollResult = scrollable?.let { node ->
+            runCatching { node.scroll(direction, 0.55f) }.getOrNull()
+        }
+        val moved = when {
+            accessibilityScrollResult != null -> accessibilityScrollResult
+            else -> {
+                val startY = if (direction == Direction.DOWN) device.displayHeight * 4 / 5 else device.displayHeight / 3
+                val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 4 / 5
+                device.swipe(device.displayWidth / 2, startY, device.displayWidth / 2, endY, 40)
+            }
+        }
+        device.waitForIdle()
+        SystemClock.sleep(200L)
+        return moved
     }
 
     private fun visibleTextSummary(device: UiDevice): String =
