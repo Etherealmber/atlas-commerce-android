@@ -8,6 +8,7 @@ API_LEVEL="35"
 OUTPUT_DIR="${ANDROID_VISUAL_REVIEW_DIR:-${RUNNER_TEMP:-/tmp}/atlas-android-visual-review}"
 AVD_HOME="${ANDROID_AVD_HOME:-${HOME}/.android/avd}"
 EMULATOR_LOG="$OUTPUT_DIR/emulator.log"
+CAPTURE_LOG="$OUTPUT_DIR/visual-review-runner.log"
 EMULATOR_PID=""
 
 : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -36,7 +37,7 @@ fi
 export PATH="$SDKMANAGER_DIR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
 mkdir -p "$OUTPUT_DIR" "$AVD_HOME"
-rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html "$EMULATOR_LOG"
+rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html "$EMULATOR_LOG" "$CAPTURE_LOG"
 
 cleanup() {
     if [[ -n "$EMULATOR_PID" ]] && kill -0 "$EMULATOR_PID" 2>/dev/null; then
@@ -69,6 +70,33 @@ report_emulator_diagnostics() {
             echo
             echo '```text'
             tail -n 80 "$EMULATOR_LOG"
+            echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+    fi
+}
+
+report_capture_failure() {
+    [[ -s "$CAPTURE_LOG" ]] || return 0
+
+    local diagnostics line escaped
+    diagnostics="$(grep -Ei 'FAILURE:|FAILURES!!!|INSTRUMENTATION_FAILED|Exception|Assertion|Error|failed|Timed out|Could not|Unable|No Android screenshots|Execution failed' "$CAPTURE_LOG" | tail -n 12 || true)"
+    if [[ -z "$diagnostics" ]]; then
+        diagnostics="$(tail -n 12 "$CAPTURE_LOG")"
+    fi
+
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        escaped="${line//%/%25}"
+        escaped="${escaped//$'\r'/%0D}"
+        printf '::error title=Visual review failure details::%s\n' "$escaped"
+    done <<< "$diagnostics"
+
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        {
+            echo '### Capture runner log (tail)'
+            echo
+            echo '```text'
+            tail -n 120 "$CAPTURE_LOG"
             echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
     fi
@@ -146,4 +174,17 @@ adb -s "$AVD_SERIAL" shell settings put global window_animation_scale 0.0 >/dev/
 adb -s "$AVD_SERIAL" shell settings put global transition_animation_scale 0.0 >/dev/null
 adb -s "$AVD_SERIAL" shell settings put global animator_duration_scale 0.0 >/dev/null
 
-bash scripts/run_android_visual_review.sh
+set +e
+bash scripts/run_android_visual_review.sh 2>&1 | tee "$CAPTURE_LOG"
+PIPE_STATUS=("${PIPESTATUS[@]}")
+set -e
+CAPTURE_STATUS="${PIPE_STATUS[0]}"
+TEE_STATUS="${PIPE_STATUS[1]}"
+if (( CAPTURE_STATUS == 0 && TEE_STATUS != 0 )); then
+    CAPTURE_STATUS="$TEE_STATUS"
+fi
+
+if (( CAPTURE_STATUS != 0 )); then
+    report_capture_failure
+fi
+exit "$CAPTURE_STATUS"
