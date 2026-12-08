@@ -128,7 +128,7 @@ class VisualReviewCaptureTest {
             capture(device, outputDir, captured, "employees", "Employees", "Main navigation")
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
-            awaitObject(device, By.descContains("Open Atlas Agent"), "Atlas Agent shortcut").click()
+            clickObject(device, By.descContains("Open Atlas Agent"), "Atlas Agent shortcut")
             waitForAnyText("Atlas Agent", "مساعد Atlas")
             capture(device, outputDir, captured, "agent", "Atlas Agent", "Main navigation")
             returnToHome(device)
@@ -151,10 +151,10 @@ class VisualReviewCaptureTest {
             capture(device, outputDir, captured, "notifications", "Notifications", "Main navigation")
             returnToHome(device)
 
-            awaitObject(device, By.descContains("Open profile"), "Profile shortcut").click()
+            clickObject(device, By.descContains("Open profile"), "Profile shortcut")
             waitForAnyText("My profile", "Mon profil", "ملفي الشخصي")
             capture(device, outputDir, captured, "profile", "Profile", "Account")
-            awaitObject(device, By.desc("Settings"), "Settings shortcut").click()
+            clickObject(device, By.desc("Settings"), "Settings shortcut")
             waitForAnyText("Settings", "Paramètres", "الإعدادات")
             capture(device, outputDir, captured, "settings", "Settings", "Account")
             returnToHome(device)
@@ -190,8 +190,8 @@ class VisualReviewCaptureTest {
     private fun findTextField(device: UiDevice): UiObject2 {
         markProgress("Finding server address field")
         repeat(8) {
-            val field = device.findObjects(By.clazz("android.widget.EditText"))
-                .firstOrNull { isOnScreen(it.visibleBounds, device) }
+            val field = findObjectsSafely(device, By.clazz("android.widget.EditText"))
+                .firstOrNull { visibleBoundsOnScreen(it, device) != null }
             if (field != null) {
                 markProgress("Found server address field")
                 return field
@@ -205,7 +205,7 @@ class VisualReviewCaptureTest {
     }
 
     private fun openQuickMenu(device: UiDevice) {
-        awaitObject(device, By.descContains("Quick menu"), "Top-bar quick actions").click()
+        clickObject(device, By.descContains("Quick menu"), "Top-bar quick actions")
         device.waitForIdle()
     }
 
@@ -231,22 +231,22 @@ class VisualReviewCaptureTest {
         markProgress("Waiting for Home or the demo introduction after sign-in")
 
         while (SystemClock.uptimeMillis() < deadline) {
-            val startButton = startLabels
-                .flatMap { label -> device.findObjects(By.text(label)) }
-                .firstOrNull { isOnScreen(it.visibleBounds, device) }
+            val startButton = findFirstVisibleText(device, startLabels)
             if (startButton != null && !demoIntroTapped) {
                 markProgress("Demo introduction is visible; starting or continuing the demo")
-                startButton.click()
-                demoIntroTapped = true
-                device.waitForIdle()
-                SystemClock.sleep(300L)
-                markProgress("Tapped the demo start or continue button")
+                if (runCatching { startButton.click() }.isSuccess) {
+                    demoIntroTapped = true
+                    device.waitForIdle()
+                    SystemClock.sleep(300L)
+                    markProgress("Tapped the demo start or continue button")
+                } else {
+                    markProgress("Demo start button became stale; retrying")
+                    SystemClock.sleep(150L)
+                }
                 continue
             }
 
-            val introIsVisible = introMarkers.any { marker ->
-                device.findObjects(By.text(marker)).any { isOnScreen(it.visibleBounds, device) }
-            }
+            val introIsVisible = introMarkers.any { marker -> hasVisibleText(device, marker) }
             if (startButton == null && !demoIntroTapped && introIsVisible && demoIntroSwipeCount < 4) {
                 demoIntroSwipeCount += 1
                 markProgress("Expanding the demo introduction to reveal its start button (swipe $demoIntroSwipeCount)")
@@ -262,25 +262,17 @@ class VisualReviewCaptureTest {
                 continue
             }
 
-            if (startButton == null && !introIsVisible && homeLabels.any { label ->
-                    device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
-                }
-            ) {
+            if (startButton == null && !introIsVisible && homeLabels.any { label -> hasVisibleText(device, label) }) {
                 device.waitForIdle()
                 SystemClock.sleep(500L)
-                val introAppeared = startLabels.any { label ->
-                    device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
-                }
+                val introAppeared = startLabels.any { label -> hasVisibleText(device, label) }
                 if (!introAppeared) {
                     markProgress("Home is visible after sign-in")
                     return
                 }
             }
 
-            if (signInFailureLabels.any { label ->
-                    device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
-                }
-            ) {
+            if (signInFailureLabels.any { label -> hasVisibleText(device, label) }) {
                 val visibleText = visibleTextSummary(device)
                 saveFailureScreenshot(device, outputDir)
                 markProgress("Sign-in failed; current screen text: $visibleText")
@@ -305,17 +297,16 @@ class VisualReviewCaptureTest {
     ) {
         val labelSummary = labels.joinToString(" / ")
         markProgress("Tapping screen text: $labelSummary")
-        val attempts = if (scrollIfNeeded) 6 else 1
+        val attempts = if (scrollIfNeeded) 6 else 3
         repeat(attempts) {
-            val candidates = labels.flatMap { label -> device.findObjects(By.text(label)) }
-                .filter { isOnScreen(it.visibleBounds, device) }
+            val candidates = labels.flatMap { label -> findObjectsSafely(device, By.text(label)) }
+                .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
             val target = when {
-                bottomMost -> candidates.maxByOrNull { it.visibleBounds.bottom }
-                topMost -> candidates.minByOrNull { it.visibleBounds.top }
-                else -> candidates.firstOrNull()
+                bottomMost -> candidates.maxByOrNull { it.second.bottom }?.first
+                topMost -> candidates.minByOrNull { it.second.top }?.first
+                else -> candidates.firstOrNull()?.first
             }
-            if (target != null) {
-                target.click()
+            if (target != null && runCatching { target.click() }.isSuccess) {
                 device.waitForIdle()
                 markProgress("Tapped screen text: $labelSummary")
                 return
@@ -323,6 +314,8 @@ class VisualReviewCaptureTest {
             if (scrollIfNeeded) {
                 device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 3, 6)
                 device.waitForIdle()
+            } else {
+                SystemClock.sleep(150L)
             }
         }
         markProgress("Could not tap visible text: $labelSummary")
@@ -335,9 +328,7 @@ class VisualReviewCaptureTest {
         val deadline = SystemClock.uptimeMillis() + pageWaitMs
         val device = checkNotNull(deviceForWait)
         while (SystemClock.uptimeMillis() < deadline) {
-            val found = labels.any { label ->
-                device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
-            }
+            val found = labels.any { label -> hasVisibleText(device, label) }
             if (found) {
                 markProgress("Found screen text: $labelSummary")
                 return
@@ -350,12 +341,11 @@ class VisualReviewCaptureTest {
     }
 
     private fun visibleTextSummary(device: UiDevice): String =
-        device.findObjects(By.text(Pattern.compile("(?s).+")))
+        findObjectsSafely(device, By.text(Pattern.compile("(?s).+")))
             .asSequence()
             .filter { node ->
-                runCatching {
-                    node.className != "android.widget.EditText" && isOnScreen(node.visibleBounds, device)
-                }.getOrDefault(false)
+                runCatching { node.className != "android.widget.EditText" }.getOrDefault(false) &&
+                    visibleBoundsOnScreen(node, device) != null
             }
             .mapNotNull { node ->
                 runCatching { node.text?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
@@ -381,31 +371,47 @@ class VisualReviewCaptureTest {
         progressFile?.appendText("${Instant.now()} $message\n")
     }
 
-    private fun awaitObject(device: UiDevice, selector: BySelector, description: String): UiObject2 {
+    private fun clickObject(device: UiDevice, selector: BySelector, description: String) {
         markProgress("Waiting for $description")
         val deadline = SystemClock.uptimeMillis() + pageWaitMs
         while (SystemClock.uptimeMillis() < deadline) {
-            val found = device.findObject(selector)
-            if (found != null && isOnScreen(found.visibleBounds, device)) {
-                markProgress("Found $description")
-                return found
+            val found = runCatching { device.findObject(selector) }.getOrNull()
+            if (found != null && visibleBoundsOnScreen(found, device) != null) {
+                if (runCatching { found.click() }.isSuccess) {
+                    device.waitForIdle()
+                    markProgress("Tapped $description")
+                    return
+                }
             }
             SystemClock.sleep(250L)
         }
-        markProgress("Timed out waiting for $description")
-        fail("Timed out waiting for $description.")
-        error("unreachable")
+        val visibleText = visibleTextSummary(device)
+        markProgress("Could not tap $description. Current screen text: $visibleText")
+        fail("Could not tap $description. Current screen text: $visibleText")
     }
+
+    private fun findObjectsSafely(device: UiDevice, selector: BySelector): List<UiObject2> =
+        runCatching { device.findObjects(selector).toList() }.getOrDefault(emptyList())
+
+    private fun findFirstVisibleText(device: UiDevice, labels: List<String>): UiObject2? =
+        labels.asSequence()
+            .flatMap { label -> findObjectsSafely(device, By.text(label)).asSequence() }
+            .firstOrNull { visibleBoundsOnScreen(it, device) != null }
+
+    private fun hasVisibleText(device: UiDevice, label: String): Boolean =
+        findObjectsSafely(device, By.text(label)).any { visibleBoundsOnScreen(it, device) != null }
+
+    private fun visibleBoundsOnScreen(node: UiObject2, device: UiDevice): Rect? =
+        runCatching { node.visibleBounds.takeIf { isOnScreen(it, device) } }.getOrNull()
 
     private fun returnToHome(device: UiDevice) {
         markProgress("Returning to Home")
         repeat(3) {
-            val homeDock = device.findObjects(By.text("Home"))
-                .plus(device.findObjects(By.text("Accueil")))
-                .plus(device.findObjects(By.text("الرئيسية")))
-                .filter { isOnScreen(it.visibleBounds, device) }
-                .maxByOrNull { it.visibleBounds.bottom }
-            if (homeDock != null && homeDock.visibleBounds.bottom > device.displayHeight * 3 / 4) {
+            val homeDock = listOf("Home", "Accueil", "الرئيسية")
+                .flatMap { label -> findObjectsSafely(device, By.text(label)) }
+                .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
+                .maxByOrNull { it.second.bottom }
+            if (homeDock != null && homeDock.second.bottom > device.displayHeight * 3 / 4) {
                 markProgress("Returned to Home")
                 return
             }
