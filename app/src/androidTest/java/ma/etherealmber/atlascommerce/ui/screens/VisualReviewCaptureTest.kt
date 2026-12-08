@@ -81,7 +81,6 @@ class VisualReviewCaptureTest {
             waitForAnyText("Sign in", "Se connecter", "تسجيل الدخول")
             capture(device, outputDir, captured, "sign-in", "Sign in", "Account setup")
             clickText(device, "Sign in", "Se connecter", "تسجيل الدخول", scrollIfNeeded = true)
-            waitForAnyText("Home", "Accueil", "الرئيسية")
             clickDemoStartIfPresent(device)
             waitForAnyText("Home", "Accueil", "الرئيسية")
 
@@ -269,7 +268,17 @@ class VisualReviewCaptureTest {
             if (found) return
             SystemClock.sleep(250L)
         }
-        fail("Timed out waiting for screen text: ${labels.joinToString(" / ")}")
+        val visibleText = device.findObjects(By.textMatches("(?s).+"))
+            .filter { it.className != "android.widget.EditText" && isOnScreen(it.visibleBounds, device) }
+            .mapNotNull { it.text?.trim()?.takeIf(String::isNotEmpty) }
+            .distinct()
+            .take(30)
+            .joinToString(" | ")
+            .ifEmpty { "<none>" }
+        fail(
+            "Timed out waiting for screen text: ${labels.joinToString(" / ")}. " +
+                "Visible text on the current screen: $visibleText",
+        )
     }
 
     private var deviceForWait: UiDevice? = null
