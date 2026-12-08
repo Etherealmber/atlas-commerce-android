@@ -113,12 +113,15 @@ class VisualReviewCaptureTest {
             clickDock(device, "Balance", "الرصيد")
             waitForAnyText("Cash flow", "Trésorerie", "الخزينة")
             clickText(device, "Transactions", "Mouvements", "الحركات")
+            scrollUntilTextVisible(device, "Recent transactions", "Transactions récentes", "الحركات الأخيرة")
             waitForAnyText("Recent transactions", "Transactions récentes", "الحركات الأخيرة")
             capture(device, outputDir, captured, "balance-movements", "Balance · transactions", "Balance")
             clickText(device, "Accounts", "Comptes", "الحسابات")
+            scrollUntilTextVisible(device, "Receivables", "À recevoir", "مستحقات القبض")
             waitForAnyText("Receivables", "À recevoir", "مستحقات القبض")
             capture(device, outputDir, captured, "balance-accounts", "Balance · accounts", "Balance")
             clickText(device, "Reports", "Rapports", "التقارير")
+            scrollUntilTextVisible(device, "Financial reports", "Rapports financiers", "التقارير المالية")
             waitForAnyText("Financial reports", "Rapports financiers", "التقارير المالية")
             capture(device, outputDir, captured, "balance-reports", "Balance · reports", "Balance")
 
@@ -164,14 +167,17 @@ class VisualReviewCaptureTest {
             runBlocking { preferences.setAppLanguage(AppLanguage.ARABIC) }
             waitForAnyText("الرئيسية")
             clickDock(device, "الرصيد")
-            waitForAnyText("الرصيد", "الحركات")
+            waitForAnyText("الخزينة")
             clickText(device, "الحركات")
+            scrollUntilTextVisible(device, "الحركات الأخيرة")
             waitForAnyText("الحركات الأخيرة")
             capture(device, outputDir, captured, "balance-arabic-movements", "Balance · transactions (Arabic)", "Balance · Arabic")
             clickText(device, "الحسابات")
+            scrollUntilTextVisible(device, "مستحقات القبض")
             waitForAnyText("مستحقات القبض")
             capture(device, outputDir, captured, "balance-arabic-accounts", "Balance · accounts (Arabic)", "Balance · Arabic")
             clickText(device, "التقارير")
+            scrollUntilTextVisible(device, "التقارير المالية")
             waitForAnyText("التقارير المالية")
             capture(device, outputDir, captured, "balance-arabic-reports", "Balance · reports (Arabic)", "Balance · Arabic")
         }
@@ -338,6 +344,27 @@ class VisualReviewCaptureTest {
         val visibleText = visibleTextSummary(device)
         markProgress("Timed out waiting for screen text: $labelSummary. Current screen text: $visibleText")
         fail("Timed out waiting for screen text: $labelSummary. Current screen text: $visibleText")
+    }
+
+    private fun scrollUntilTextVisible(device: UiDevice, vararg labels: String) {
+        val labelSummary = labels.joinToString(" / ")
+        markProgress("Scrolling to screen text: $labelSummary")
+        repeat(8) { attempt ->
+            if (labels.any { label -> hasVisibleText(device, label) }) {
+                markProgress("Found screen text after scrolling: $labelSummary")
+                return
+            }
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                device.displayWidth / 2,
+                device.displayHeight / 3,
+                6,
+            )
+            device.waitForIdle()
+            SystemClock.sleep(250L)
+            if (attempt == 7) markProgress("Reached the scroll limit while looking for: $labelSummary")
+        }
     }
 
     private fun visibleTextSummary(device: UiDevice): String =
