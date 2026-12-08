@@ -134,13 +134,14 @@ class VisualReviewCaptureTest {
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
             clickObject(device, By.descContains("Open Atlas Agent"), "Atlas Agent shortcut")
-            // The collapsed floating header may expose only its expand action to UIAutomator.
+            // The collapsed floating header can hide its title from text matching; use an
+            // Agent-only in-page action as a stable navigation marker.
             waitForAnyText(
                 "Atlas Agent",
                 "مساعد Atlas",
-                "Message Atlas Assistant",
-                "Message à l’assistant Atlas",
-                "رسالة إلى مساعد Atlas",
+                "Check updates",
+                "Mises à jour",
+                "التحديثات",
             )
             capture(device, outputDir, captured, "agent", "Atlas Agent", "Main navigation")
             returnToHome(device)
