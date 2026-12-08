@@ -12,6 +12,7 @@ EMULATOR_PID=""
 
 : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_AVD_HOME="$AVD_HOME"
 
 # GitHub's Ubuntu image ships the SDK, but its command-line tools may be under
@@ -45,6 +46,33 @@ cleanup() {
     fi
 }
 trap cleanup EXIT INT TERM
+
+report_emulator_diagnostics() {
+    [[ -s "$EMULATOR_LOG" ]] || return 0
+
+    local diagnostics line escaped
+    diagnostics="$(grep -Ei 'fatal|error|panic|kvm|not found|failed|no space|disk|gpu|avd' "$EMULATOR_LOG" | tail -n 8 || true)"
+    if [[ -z "$diagnostics" ]]; then
+        diagnostics="$(tail -n 8 "$EMULATOR_LOG")"
+    fi
+
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        escaped="${line//%/%25}"
+        escaped="${escaped//$'\r'/%0D}"
+        printf '::error title=Emulator startup diagnostic::%s\n' "$escaped"
+    done <<< "$diagnostics"
+
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+        {
+            echo '### Emulator startup log (tail)'
+            echo
+            echo '```text'
+            tail -n 80 "$EMULATOR_LOG"
+            echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+    fi
+}
 
 cd "$ROOT"
 AVD_PACKAGE="system-images;android-${API_LEVEL};google_apis;x86_64"
@@ -89,7 +117,8 @@ boot_deadline=$((SECONDS + 240))
 emulator_ready=false
 while (( SECONDS < boot_deadline )); do
     if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-        echo "::error title=Android emulator exited::The emulator stopped before ADB registered it. Last emulator output follows."
+        echo "::error title=Android emulator exited::The emulator stopped before ADB registered it. See the startup diagnostics below and the uploaded emulator.log."
+        report_emulator_diagnostics
         tail -n 100 "$EMULATOR_LOG" >&2 || true
         exit 1
     fi
@@ -105,7 +134,8 @@ while (( SECONDS < boot_deadline )); do
 done
 
 if [[ "$emulator_ready" != true ]]; then
-    echo "::error title=Android emulator boot timeout::No booted device after four minutes. Last emulator output follows."
+    echo "::error title=Android emulator boot timeout::No booted device after four minutes. See the startup diagnostics below and the uploaded emulator.log."
+    report_emulator_diagnostics
     tail -n 100 "$EMULATOR_LOG" >&2 || true
     exit 1
 fi
