@@ -9,6 +9,10 @@ OUTPUT_DIR="${ANDROID_VISUAL_REVIEW_DIR:-${RUNNER_TEMP:-/tmp}/atlas-android-visu
 AVD_HOME="${ANDROID_AVD_HOME:-${HOME}/.android/avd}"
 EMULATOR_LOG="$OUTPUT_DIR/emulator.log"
 CAPTURE_LOG="$OUTPUT_DIR/visual-review-runner.log"
+PROGRESS_LOG="$OUTPUT_DIR/progress.log"
+SDK_LICENSE_LOG="$OUTPUT_DIR/sdk-licenses.log"
+SDKMANAGER_LOG="$OUTPUT_DIR/sdkmanager.log"
+AVDMANAGER_LOG="$OUTPUT_DIR/avdmanager.log"
 EMULATOR_PID=""
 
 : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -37,7 +41,29 @@ fi
 export PATH="$SDKMANAGER_DIR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
 mkdir -p "$OUTPUT_DIR" "$AVD_HOME"
-rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html "$EMULATOR_LOG" "$CAPTURE_LOG"
+rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html \
+    "$EMULATOR_LOG" "$CAPTURE_LOG" "$PROGRESS_LOG" "$SDK_LICENSE_LOG" \
+    "$SDKMANAGER_LOG" "$AVDMANAGER_LOG"
+
+progress() {
+    printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$1" | tee -a "$PROGRESS_LOG"
+}
+
+report_log_diagnostics() {
+    local title="$1" log_file="$2" diagnostics line escaped
+    [[ -s "$log_file" ]] || return 0
+
+    diagnostics="$(grep -Ei 'error|fatal|panic|failed|timeout|not found|license|kvm' "$log_file" | tail -n 10 || true)"
+    if [[ -z "$diagnostics" ]]; then
+        diagnostics="$(tail -n 10 "$log_file")"
+    fi
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        escaped="${line//%/%25}"
+        escaped="${escaped//$'\r'/%0D}"
+        printf '::error title=%s::%s\n' "$title" "$escaped"
+    done <<< "$diagnostics"
+}
 
 cleanup() {
     if [[ -n "$EMULATOR_PID" ]] && kill -0 "$EMULATOR_PID" 2>/dev/null; then
@@ -76,6 +102,7 @@ report_emulator_diagnostics() {
 }
 
 report_capture_failure() {
+    report_log_diagnostics "Visual review progress" "$PROGRESS_LOG"
     [[ -s "$CAPTURE_LOG" ]] || return 0
 
     local diagnostics line escaped
@@ -104,18 +131,58 @@ report_capture_failure() {
 
 cd "$ROOT"
 AVD_PACKAGE="system-images;android-${API_LEVEL};google_apis;x86_64"
-sdkmanager --install \
+progress "Accepting Android SDK licenses"
+set +e
+yes | timeout --kill-after=30s 180s sdkmanager --licenses >"$SDK_LICENSE_LOG" 2>&1
+LICENSE_PIPE_STATUS=("${PIPESTATUS[@]}")
+set -e
+LICENSE_STATUS="${LICENSE_PIPE_STATUS[1]}"
+if (( LICENSE_STATUS != 0 )); then
+    echo "::error title=Android SDK license setup failed::sdkmanager --licenses exited with status $LICENSE_STATUS."
+    report_log_diagnostics "Android SDK license diagnostic" "$SDK_LICENSE_LOG"
+    exit "$LICENSE_STATUS"
+fi
+
+progress "Installing Android platform, emulator, and API ${API_LEVEL} image (10-minute limit)"
+set +e
+timeout --kill-after=30s 600s sdkmanager --install \
     "platform-tools" \
     "platforms;android-${API_LEVEL}" \
     "build-tools;35.0.0" \
     "emulator" \
-    "$AVD_PACKAGE"
+    "$AVD_PACKAGE" 2>&1 | tee "$SDKMANAGER_LOG"
+SDK_PIPE_STATUS=("${PIPESTATUS[@]}")
+set -e
+SDK_STATUS="${SDK_PIPE_STATUS[0]}"
+if (( SDK_STATUS == 0 && SDK_PIPE_STATUS[1] != 0 )); then
+    SDK_STATUS="${SDK_PIPE_STATUS[1]}"
+fi
+if (( SDK_STATUS != 0 )); then
+    echo "::error title=Android SDK installation failed::sdkmanager exited with status $SDK_STATUS."
+    report_log_diagnostics "Android SDK installation diagnostic" "$SDKMANAGER_LOG"
+    exit "$SDK_STATUS"
+fi
+progress "Android SDK packages installed"
 
-printf 'no\n' | avdmanager create avd \
+progress "Creating Pixel 2 API ${API_LEVEL} emulator profile (2-minute limit)"
+set +e
+printf 'no\n' | timeout --kill-after=15s 120s avdmanager create avd \
     --force \
     --name "$AVD_NAME" \
     --package "$AVD_PACKAGE" \
-    --device pixel_2
+    --device pixel_2 2>&1 | tee "$AVDMANAGER_LOG"
+AVD_PIPE_STATUS=("${PIPESTATUS[@]}")
+set -e
+AVD_STATUS="${AVD_PIPE_STATUS[1]}"
+if (( AVD_STATUS == 0 && AVD_PIPE_STATUS[2] != 0 )); then
+    AVD_STATUS="${AVD_PIPE_STATUS[2]}"
+fi
+if (( AVD_STATUS != 0 )); then
+    echo "::error title=Android AVD creation failed::avdmanager exited with status $AVD_STATUS."
+    report_log_diagnostics "Android AVD diagnostic" "$AVDMANAGER_LOG"
+    exit "$AVD_STATUS"
+fi
+progress "Android emulator profile created"
 
 AVD_CONFIG="$AVD_HOME/$AVD_NAME.avd/config.ini"
 if [[ ! -f "$AVD_CONFIG" ]]; then
@@ -129,6 +196,7 @@ printf '\ndisk.dataPartition.size=2G\n' >> "$AVD_CONFIG"
 
 df -h / "$ANDROID_HOME" "$AVD_HOME"
 adb start-server >/dev/null
+progress "Starting x86_64 emulator with KVM acceleration"
 "$ANDROID_HOME/emulator/emulator" \
     -port 5554 \
     -avd "$AVD_NAME" \
@@ -168,12 +236,14 @@ if [[ "$emulator_ready" != true ]]; then
     tail -n 100 "$EMULATOR_LOG" >&2 || true
     exit 1
 fi
+progress "Android emulator reached sys.boot_completed"
 
-adb -s "$AVD_SERIAL" shell input keyevent 82 >/dev/null
-adb -s "$AVD_SERIAL" shell settings put global window_animation_scale 0.0 >/dev/null
-adb -s "$AVD_SERIAL" shell settings put global transition_animation_scale 0.0 >/dev/null
-adb -s "$AVD_SERIAL" shell settings put global animator_duration_scale 0.0 >/dev/null
+timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell input keyevent 82 >/dev/null
+timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell settings put global window_animation_scale 0.0 >/dev/null
+timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell settings put global transition_animation_scale 0.0 >/dev/null
+timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell settings put global animator_duration_scale 0.0 >/dev/null
 
+progress "Starting APK build and Android UI capture"
 set +e
 bash scripts/run_android_visual_review.sh 2>&1 | tee "$CAPTURE_LOG"
 PIPE_STATUS=("${PIPESTATUS[@]}")

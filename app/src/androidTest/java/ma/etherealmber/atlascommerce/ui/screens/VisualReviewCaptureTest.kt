@@ -46,6 +46,14 @@ class VisualReviewCaptureTest {
             ?.takeIf(String::isNotEmpty)
             ?: BuildConfig.DEFAULT_API_BASE
         val preferences = AtlasPreferences(context)
+        val outputDir = File(context.filesDir, outputDirName).apply {
+            deleteRecursively()
+            check(mkdirs()) { "Could not create screenshot output directory." }
+        }
+        progressFile = File(outputDir, "capture-progress.txt").apply {
+            writeText("${Instant.now()} Started visual review.\n")
+        }
+        markProgress("Preparing deterministic English app state")
 
         // This workflow starts from pm clear, so make the visual run deterministic and skip only
         // onboarding. Server selection and the public demo sign-in are exercised through the UI.
@@ -55,16 +63,15 @@ class VisualReviewCaptureTest {
             preferences.finishMobileWelcome(withTour = false)
             preferences.finishMobileOnboarding()
         }
+        markProgress("English app state is ready")
 
-        val outputDir = File(context.filesDir, outputDirName).apply {
-            deleteRecursively()
-            check(mkdirs()) { "Could not create screenshot output directory." }
-        }
         val captured = mutableListOf<JSONObject>()
         val launchIntent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
+        markProgress("Launching the main activity")
         ActivityScenario.launch<MainActivity>(launchIntent).use {
+            markProgress("Main activity launched")
             waitForAnyText("Connect your server", "Connectez votre serveur", "اربط الخادم الخاص بك")
             capture(device, outputDir, captured, "server-setup", "Server setup", "Account setup")
 
@@ -174,13 +181,18 @@ class VisualReviewCaptureTest {
     }
 
     private fun findTextField(device: UiDevice): UiObject2 {
+        markProgress("Finding server address field")
         repeat(8) {
             val field = device.findObjects(By.clazz("android.widget.EditText"))
                 .firstOrNull { isOnScreen(it.visibleBounds, device) }
-            if (field != null) return field
+            if (field != null) {
+                markProgress("Found server address field")
+                return field
+            }
             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 3, 6)
             device.waitForIdle()
         }
+        markProgress("Could not find server address field")
         fail("Could not find the server address field on the server setup screen.")
         error("unreachable")
     }
@@ -195,6 +207,7 @@ class VisualReviewCaptureTest {
     }
 
     private fun clickDemoStartIfPresent(device: UiDevice) {
+        markProgress("Checking whether demo introduction is shown")
         val startLabels = listOf(
             "Start demo",
             "Commencer la démo",
@@ -211,12 +224,16 @@ class VisualReviewCaptureTest {
             if (startButton != null) {
                 startButton.click()
                 device.waitForIdle()
+                markProgress("Started or continued the demo introduction")
                 return
             }
             val introIsVisible = introMarkers.any { marker ->
                 device.findObjects(By.text(marker)).any { isOnScreen(it.visibleBounds, device) }
             }
-            if (!introIsVisible) return
+            if (!introIsVisible) {
+                markProgress("No demo introduction is currently visible")
+                return
+            }
             device.swipe(
                 device.displayWidth / 2,
                 device.displayHeight * 3 / 4,
@@ -226,6 +243,7 @@ class VisualReviewCaptureTest {
             )
             device.waitForIdle()
         }
+        markProgress("Demo introduction was visible but its start button could not be tapped")
         fail("The demo introduction was visible but its start or continue button could not be tapped.")
     }
 
@@ -236,6 +254,8 @@ class VisualReviewCaptureTest {
         topMost: Boolean = false,
         scrollIfNeeded: Boolean = false,
     ) {
+        val labelSummary = labels.joinToString(" / ")
+        markProgress("Tapping screen text: $labelSummary")
         val attempts = if (scrollIfNeeded) 6 else 1
         repeat(attempts) {
             val candidates = labels.flatMap { label -> device.findObjects(By.text(label)) }
@@ -248,6 +268,7 @@ class VisualReviewCaptureTest {
             if (target != null) {
                 target.click()
                 device.waitForIdle()
+                markProgress("Tapped screen text: $labelSummary")
                 return
             }
             if (scrollIfNeeded) {
@@ -255,53 +276,64 @@ class VisualReviewCaptureTest {
                 device.waitForIdle()
             }
         }
-        fail("Could not tap visible text: ${labels.joinToString(" / ")}")
+        markProgress("Could not tap visible text: $labelSummary")
+        fail("Could not tap visible text: $labelSummary")
     }
 
     private fun waitForAnyText(vararg labels: String) {
+        val labelSummary = labels.joinToString(" / ")
+        markProgress("Waiting for screen text: $labelSummary")
         val deadline = SystemClock.uptimeMillis() + pageWaitMs
         val device = checkNotNull(deviceForWait)
         while (SystemClock.uptimeMillis() < deadline) {
             val found = labels.any { label ->
                 device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
             }
-            if (found) return
+            if (found) {
+                markProgress("Found screen text: $labelSummary")
+                return
+            }
             SystemClock.sleep(250L)
         }
-        val visibleText = device.findObjects(By.textMatches("(?s).+"))
-            .filter { it.className != "android.widget.EditText" && isOnScreen(it.visibleBounds, device) }
-            .mapNotNull { it.text?.trim()?.takeIf(String::isNotEmpty) }
-            .distinct()
-            .take(30)
-            .joinToString(" | ")
-            .ifEmpty { "<none>" }
-        fail(
-            "Timed out waiting for screen text: ${labels.joinToString(" / ")}. " +
-                "Visible text on the current screen: $visibleText",
-        )
+        markProgress("Timed out waiting for screen text: $labelSummary")
+        fail("Timed out waiting for screen text: $labelSummary")
     }
 
     private var deviceForWait: UiDevice? = null
+    private var progressFile: File? = null
+
+    private fun markProgress(message: String) {
+        progressFile?.appendText("${Instant.now()} $message\n")
+    }
 
     private fun awaitObject(device: UiDevice, selector: BySelector, description: String): UiObject2 {
+        markProgress("Waiting for $description")
         val deadline = SystemClock.uptimeMillis() + pageWaitMs
         while (SystemClock.uptimeMillis() < deadline) {
             val found = device.findObject(selector)
-            if (found != null && isOnScreen(found.visibleBounds, device)) return found
+            if (found != null && isOnScreen(found.visibleBounds, device)) {
+                markProgress("Found $description")
+                return found
+            }
             SystemClock.sleep(250L)
         }
+        markProgress("Timed out waiting for $description")
         fail("Timed out waiting for $description.")
         error("unreachable")
     }
 
     private fun returnToHome(device: UiDevice) {
+        markProgress("Returning to Home")
         repeat(3) {
             val homeDock = device.findObjects(By.text("Home"))
                 .plus(device.findObjects(By.text("Accueil")))
                 .plus(device.findObjects(By.text("الرئيسية")))
                 .filter { isOnScreen(it.visibleBounds, device) }
                 .maxByOrNull { it.visibleBounds.bottom }
-            if (homeDock != null && homeDock.visibleBounds.bottom > device.displayHeight * 3 / 4) return
+            if (homeDock != null && homeDock.visibleBounds.bottom > device.displayHeight * 3 / 4) {
+                markProgress("Returned to Home")
+                return
+            }
             device.pressBack()
             device.waitForIdle()
         }
@@ -316,12 +348,14 @@ class VisualReviewCaptureTest {
         title: String,
         section: String,
     ) {
+        markProgress("Capturing $name")
         device.waitForIdle()
         SystemClock.sleep(700L)
         val fileName = "$name.png"
         val output = File(outputDir, fileName)
         assertTrue("Could not capture $title.", device.takeScreenshot(output))
         assertTrue("Screenshot $fileName is empty.", output.length() > 0L)
+        markProgress("Saved $fileName")
         manifest += JSONObject()
             .put("file", fileName)
             .put("title", title)
