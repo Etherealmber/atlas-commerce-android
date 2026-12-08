@@ -53,9 +53,6 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell
           df -h / "$ANDROID_HOME"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Capture all primary pages and Balance sections
         timeout-minutes: 50
         shell: bash

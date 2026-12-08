@@ -13,6 +13,27 @@ EMULATOR_PID=""
 : "${ANDROID_HOME:=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 export ANDROID_HOME
 export ANDROID_AVD_HOME="$AVD_HOME"
+
+# GitHub's Ubuntu image ships the SDK, but its command-line tools may be under
+# either `latest` or a versioned directory depending on the image revision.
+SDKMANAGER_DIR=""
+for candidate in \
+    "$ANDROID_HOME/cmdline-tools/latest/bin" \
+    "$ANDROID_HOME/cmdline-tools/16.0/bin" \
+    "$ANDROID_HOME/cmdline-tools/15.0/bin" \
+    "$ANDROID_HOME/tools/bin"; do
+    if [[ -x "$candidate/sdkmanager" && -x "$candidate/avdmanager" ]]; then
+        SDKMANAGER_DIR="$candidate"
+        break
+    fi
+done
+if [[ -z "$SDKMANAGER_DIR" ]]; then
+    echo "Android SDK command-line tools were not found under $ANDROID_HOME" >&2
+    find "$ANDROID_HOME" -maxdepth 4 -type f \( -name sdkmanager -o -name avdmanager \) -print 2>/dev/null | head -n 40 >&2 || true
+    exit 1
+fi
+export PATH="$SDKMANAGER_DIR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+
 mkdir -p "$OUTPUT_DIR" "$AVD_HOME"
 rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html "$EMULATOR_LOG"
 
