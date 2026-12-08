@@ -129,7 +129,7 @@ class VisualReviewCaptureTest {
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
             clickDock(device, "Employees", "Employés", "الموظفون")
-            waitForAnyText("Employees", "Employés", "الموظفون")
+            waitForAnyText("Payroll tracking", "Suivi de la paie", "متابعة الرواتب")
             capture(device, outputDir, captured, "employees", "Employees", "Main navigation")
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
@@ -315,7 +315,7 @@ class VisualReviewCaptureTest {
     ) {
         val labelSummary = labels.joinToString(" / ")
         markProgress("Tapping screen text: $labelSummary")
-        val attempts = if (scrollIfNeeded) 6 else 3
+        val attempts = if (scrollIfNeeded) 6 else 8
         repeat(attempts) {
             val candidates = labels.flatMap { label -> findObjectsSafely(device, By.text(label)) }
                 .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
@@ -336,8 +336,9 @@ class VisualReviewCaptureTest {
                 SystemClock.sleep(150L)
             }
         }
-        markProgress("Could not tap visible text: $labelSummary")
-        fail("Could not tap visible text: $labelSummary")
+        val visibleText = visibleTextSummary(device)
+        markProgress("Could not tap visible text: $labelSummary. Current screen text: $visibleText")
+        fail("Could not tap visible text: $labelSummary. Current screen text: $visibleText")
     }
 
     private fun waitForAnyText(vararg labels: String) {
