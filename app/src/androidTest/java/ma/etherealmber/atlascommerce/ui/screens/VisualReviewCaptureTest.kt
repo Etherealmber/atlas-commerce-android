@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.time.Instant
+import java.util.regex.Pattern
 
 /**
  * Drives a fresh debug install through the real UI and saves a review gallery without APK access.
@@ -329,7 +330,7 @@ class VisualReviewCaptureTest {
     }
 
     private fun visibleTextSummary(device: UiDevice): String =
-        device.findObjects(By.textMatches("(?s).+"))
+        device.findObjects(By.text(Pattern.compile("(?s).+")))
             .asSequence()
             .filter { node ->
                 runCatching {
