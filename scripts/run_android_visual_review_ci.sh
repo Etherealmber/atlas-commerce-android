@@ -60,7 +60,7 @@ report_progress_tail() {
         escaped="${line//%/%25}"
         escaped="${escaped//$'\r'/%0D}"
         printf '::error title=Visual review progress::%s\n' "$escaped"
-    done < <(tail -n 12 "$PROGRESS_LOG")
+    done < <(tail -n 4 "$PROGRESS_LOG")
 }
 
 report_log_diagnostics() {
@@ -145,12 +145,14 @@ handle_unexpected_failure() {
 }
 
 report_capture_failure() {
-    report_progress_tail
     report_log_diagnostics "ADB setup diagnostic" "$ADB_SETUP_LOG"
-    [[ -s "$CAPTURE_LOG" ]] || return 0
+    if [[ ! -s "$CAPTURE_LOG" ]]; then
+        report_progress_tail
+        return 0
+    fi
 
     local diagnostics line escaped
-    diagnostics="$(grep -Ei '^(e:|w:)|error:|warning:|FAILURE:|FAILURES!!!|INSTRUMENTATION_FAILED|Exception|Assertion|failed|Timed out|Could not|Unable|No Android screenshots|Execution failed' "$CAPTURE_LOG" | tail -n 20 || true)"
+    diagnostics="$(grep -Ei '^(e:)|error:|FAILURE:|FAILURES!!!|INSTRUMENTATION_FAILED|Exception|Assertion|failed|Timed out|Could not|Unable|No Android screenshots|Execution failed|timeout' "$CAPTURE_LOG" | tail -n 20 || true)"
     if [[ -z "$diagnostics" ]]; then
         diagnostics="$(tail -n 12 "$CAPTURE_LOG")"
     fi
@@ -161,6 +163,7 @@ report_capture_failure() {
         escaped="${escaped//$'\r'/%0D}"
         printf '::error title=Visual review failure details::%s\n' "$escaped"
     done <<< "$diagnostics"
+    report_progress_tail
 
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         {
