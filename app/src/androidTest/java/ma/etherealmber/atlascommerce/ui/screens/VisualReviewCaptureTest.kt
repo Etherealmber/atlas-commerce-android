@@ -223,9 +223,11 @@ class VisualReviewCaptureTest {
             "Continuer la démo",
             "متابعة العرض التجريبي",
         )
+        val introMarkers = listOf("DEMO MODE", "MODE DÉMO", "الوضع التجريبي")
         val signInFailureLabels = listOf("Sign-in failed", "Connexion refusée", "فشل تسجيل الدخول")
         val deadline = SystemClock.uptimeMillis() + pageWaitMs
         var demoIntroTapped = false
+        var demoIntroSwipeCount = 0
         markProgress("Waiting for Home or the demo introduction after sign-in")
 
         while (SystemClock.uptimeMillis() < deadline) {
@@ -242,7 +244,25 @@ class VisualReviewCaptureTest {
                 continue
             }
 
-            if (startButton == null && homeLabels.any { label ->
+            val introIsVisible = introMarkers.any { marker ->
+                device.findObjects(By.text(marker)).any { isOnScreen(it.visibleBounds, device) }
+            }
+            if (startButton == null && !demoIntroTapped && introIsVisible && demoIntroSwipeCount < 4) {
+                demoIntroSwipeCount += 1
+                markProgress("Expanding the demo introduction to reveal its start button (swipe $demoIntroSwipeCount)")
+                device.swipe(
+                    device.displayWidth / 2,
+                    device.displayHeight * 4 / 5,
+                    device.displayWidth / 2,
+                    device.displayHeight / 3,
+                    6,
+                )
+                device.waitForIdle()
+                SystemClock.sleep(300L)
+                continue
+            }
+
+            if (startButton == null && !introIsVisible && homeLabels.any { label ->
                     device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
                 }
             ) {
