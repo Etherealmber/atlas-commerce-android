@@ -18,13 +18,22 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ma.etherealmber.atlascommerce.R
+import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.DensityMode
 import ma.etherealmber.atlascommerce.core.ThemeMode
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
+import ma.etherealmber.atlascommerce.ui.i18n.LocalAtlasLanguage
+
+val LocalAtlasThemeMode = staticCompositionLocalOf { ThemeMode.SYSTEM }
+val LocalSetAtlasThemeMode = staticCompositionLocalOf<(ThemeMode) -> Unit> { {} }
 
 // ---------------------------------------------------------------------------
 // Atlas neutral scale — the supplied palette defines BOTH light and dark modes.
@@ -373,21 +382,45 @@ private fun atlasShapes() = Shapes(
     extraLarge = RoundedCornerShape(24.dp),
 )
 
-private fun atlasTypography(compact: Boolean): Typography {
+private val monaSansFontFamily = FontFamily(
+    Font(R.font.mona_sans_regular, weight = FontWeight.Normal),
+    Font(R.font.mona_sans_medium, weight = FontWeight.Medium),
+    Font(R.font.mona_sans_semibold, weight = FontWeight.SemiBold),
+    Font(R.font.mona_sans_bold, weight = FontWeight.Bold),
+)
+
+private val notoSansArabicFontFamily = FontFamily(
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Thin, variationSettings = FontVariation.Settings(FontVariation.weight(100))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.ExtraLight, variationSettings = FontVariation.Settings(FontVariation.weight(200))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Light, variationSettings = FontVariation.Settings(FontVariation.weight(300))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+    Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Black, variationSettings = FontVariation.Settings(FontVariation.weight(900))),
+)
+
+private fun atlasTypography(compact: Boolean, fontFamily: FontFamily): Typography {
     val base = Typography()
     val titleSize = if (compact) 19.sp else 22.sp
     val bodySize = if (compact) 14.sp else 16.sp
     return base.copy(
-        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, fontSize = 32.sp),
-        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 26.sp),
-        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = titleSize),
-        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
-        titleSmall = base.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 14.sp),
-        bodyLarge = base.bodyLarge.copy(fontSize = bodySize),
-        bodyMedium = base.bodyMedium.copy(fontSize = 13.sp),
-        bodySmall = base.bodySmall.copy(fontSize = 12.sp),
-        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        displayLarge = base.displayLarge.copy(fontFamily = fontFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = fontFamily),
+        displaySmall = base.displaySmall.copy(fontWeight = FontWeight.Bold, fontSize = 32.sp, fontFamily = fontFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = fontFamily),
+        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, fontSize = 26.sp, fontFamily = fontFamily),
+        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp, fontFamily = fontFamily),
+        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = titleSize, fontFamily = fontFamily),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, fontFamily = fontFamily),
+        titleSmall = base.titleSmall.copy(fontWeight = FontWeight.Medium, fontSize = 14.sp, fontFamily = fontFamily),
+        bodyLarge = base.bodyLarge.copy(fontSize = bodySize, fontFamily = fontFamily),
+        bodyMedium = base.bodyMedium.copy(fontSize = 13.sp, fontFamily = fontFamily),
+        bodySmall = base.bodySmall.copy(fontSize = 12.sp, fontFamily = fontFamily),
+        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = fontFamily),
+        labelMedium = base.labelMedium.copy(fontFamily = fontFamily),
+        labelSmall = base.labelSmall.copy(fontFamily = fontFamily),
     )
 }
 
@@ -403,6 +436,10 @@ fun AtlasTheme(
         ThemeMode.DARK -> true
     }
     val compact = densityMode == DensityMode.COMPACT
+    val fontFamily = when (LocalAtlasLanguage.current) {
+        AppLanguage.ARABIC -> notoSansArabicFontFamily
+        AppLanguage.FRENCH, AppLanguage.ENGLISH -> monaSansFontFamily
+    }
     val target = if (dark) darkColors() else lightColors()
     val paletteTarget = if (dark) DarkPalette else LightPalette
     val duration = if (LocalAtlasAnimationsEnabled.current) 520 else 0
@@ -475,7 +512,7 @@ fun AtlasTheme(
         MaterialTheme(
             colorScheme = colors,
             shapes = atlasShapes(),
-            typography = atlasTypography(compact),
+            typography = atlasTypography(compact, fontFamily),
             content = content,
         )
     }

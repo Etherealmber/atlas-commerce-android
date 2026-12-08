@@ -10,12 +10,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ma.etherealmber.atlascommerce.core.net.ApiResult
+import ma.etherealmber.atlascommerce.core.net.safeDiagnosticApiErrorCode
 import ma.etherealmber.atlascommerce.core.net.ServerUrl
+import ma.etherealmber.atlascommerce.data.model.DemoConfigDto
+import ma.etherealmber.atlascommerce.data.repo.AuthRepository
 import ma.etherealmber.atlascommerce.core.persist.AtlasPreferences
 import ma.etherealmber.atlascommerce.core.diagnostics.AtlasLogBuffer
 import ma.etherealmber.atlascommerce.core.persist.SavedAccountEntry
@@ -30,6 +34,7 @@ import javax.inject.Inject
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val sessionManager: SessionManager,
+    private val authRepository: AuthRepository,
     private val serverConfig: ServerConfig,
     private val preferences: AtlasPreferences,
     private val deviceUnlockSetupPrompt: DeviceUnlockSetupPrompt,
@@ -46,6 +51,9 @@ class LoginViewModel @Inject constructor(
         val loading: Boolean = false,
         val error: String? = null,
         val info: String? = null,
+        val demoConfig: DemoConfigDto? = null,
+        val demoConfigChecked: Boolean = false,
+        val demoConfigRequestFailed: Boolean = false,
     ) {
         val canSubmit: Boolean
             get() = !loading && username.isNotBlank() && when (step) {
@@ -68,6 +76,46 @@ class LoginViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
+        viewModelScope.launch {
+            // The server selection is restored asynchronously. Do not fetch demo config from
+            // ApiProvider's temporary localhost fallback, and reload it whenever the server changes.
+            serverConfig.loaded.first { it }
+            serverConfig.selection.collectLatest { selection ->
+                val selectedUrl = ServerUrl.normalize(selection?.baseUrl)
+                _state.update {
+                    it.copy(demoConfig = null, demoConfigChecked = false, demoConfigRequestFailed = false)
+                }
+                if (selectedUrl == null) return@collectLatest
+
+                when (val result = authRepository.demoConfig()) {
+                    is ApiResult.Success -> {
+                        if (ServerUrl.normalize(serverConfig.selection.value?.baseUrl) == selectedUrl) {
+                            _state.update {
+                                it.copy(
+                                    demoConfig = result.data.takeIf { config -> config.enabled },
+                                    demoConfigChecked = true,
+                                    demoConfigRequestFailed = false,
+                                )
+                            }
+                        }
+                    }
+                    is ApiResult.Failure -> {
+                        if (ServerUrl.normalize(serverConfig.selection.value?.baseUrl) == selectedUrl) {
+                            _state.update { it.copy(demoConfigChecked = true, demoConfigRequestFailed = true) }
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            sessionManager.state.collect { session ->
+                if (session is SessionState.SignedOut) {
+                    sessionManager.consumePendingLoginMessage()?.let { message ->
+                        _state.update { it.copy(step = Step.CREDENTIALS, loading = false, error = message, info = null) }
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             serverConfig.selection.collect { selection ->
                 val nextServerUrl = ServerUrl.normalize(selection?.baseUrl)
@@ -97,6 +145,18 @@ class LoginViewModel @Inject constructor(
 
     fun onPasswordChange(value: String) {
         _state.update { it.copy(password = value, error = null) }
+    }
+
+    fun fillDemoCredentials() {
+        val config = _state.value.demoConfig?.takeIf { it.enabled } ?: return
+        _state.update {
+            it.copy(
+                username = config.username,
+                password = config.password,
+                error = null,
+                info = null,
+            )
+        }
     }
 
     fun onOtpChange(value: String) {
@@ -156,8 +216,19 @@ class LoginViewModel @Inject constructor(
         httpStatus: Int?,
         isOtp: Boolean,
         retryAfterSeconds: Long? = null,
+        serverMessage: String? = null,
     ): String {
-        AtlasLogBuffer.log("AUTH", "Authentication rejected: code=$code; http=${httpStatus ?: "none"}", "WARN")
+        AtlasLogBuffer.log("AUTH", "Authentication rejected: code=${safeDiagnosticApiErrorCode(code) ?: "missing"}; http=${httpStatus ?: "none"}", "WARN")
+        if (code.startsWith("DEMO_")) {
+            serverMessage?.takeIf(String::isNotBlank)?.let { return it }
+            return when (code) {
+                "DEMO_QUOTA" -> "Trop d’essais de démo depuis ce réseau aujourd’hui. Réessayez demain."
+                "DEMO_EXPIRED" -> "Vos 20 minutes de démo sont terminées : la base fictive a été réinitialisée. Nouvel essai possible dans 24 h."
+                "DEMO_UNAVAILABLE" -> "Le mode démo est momentanément indisponible. Réessayez plus tard."
+                "DEMO_DISABLED" -> "Indisponible en mode démo : les sauvegardes et restaurations ne concernent que votre vraie base."
+                else -> authFailureMessage(code, httpStatus, isOtp, retryAfterSeconds)
+            }
+        }
         return authFailureMessage(code, httpStatus, isOtp, retryAfterSeconds)
     }
 
@@ -194,10 +265,14 @@ class LoginViewModel @Inject constructor(
                     username = current.username,
                     password = current.password,
                     rememberAccount = current.rememberAccount,
+                    client = if (
+                        current.username.trim().equals(current.demoConfig?.username.orEmpty().trim(), ignoreCase = true) &&
+                        current.password == current.demoConfig?.password
+                    ) "native" else "android",
                 )
             ) {
                 is ApiResult.Failure -> {
-                    AtlasLogBuffer.log("AUTH", "Sign-in rejected: code=${result.code}; http=${result.httpStatus ?: "none"}", "WARN")
+                    AtlasLogBuffer.log("AUTH", "Sign-in rejected: code=${safeDiagnosticApiErrorCode(result.code) ?: "missing"}; http=${result.httpStatus ?: "none"}", "WARN")
                     _state.update {
                         it.copy(
                             loading = false,
@@ -206,6 +281,7 @@ class LoginViewModel @Inject constructor(
                                 result.httpStatus,
                                 isOtp = false,
                                 retryAfterSeconds = result.retryAfterSeconds,
+                                serverMessage = result.message,
                             ),
                         )
                     }
@@ -214,7 +290,7 @@ class LoginViewModel @Inject constructor(
                 is ApiResult.Success -> when (val outcome = result.data) {
                     is LoginOutcome.SignedIn -> {
                         _state.update { it.afterAuthentication() }
-                        if (current.rememberAccount) offerDeviceUnlockIfNeeded()
+                        if (current.rememberAccount && !outcome.isDemo) offerDeviceUnlockIfNeeded()
                     }
                     is LoginOutcome.OtpRequired -> _state.update {
                         it.copy(
@@ -248,7 +324,7 @@ class LoginViewModel @Inject constructor(
                 )
             ) {
                 is ApiResult.Failure -> {
-                    AtlasLogBuffer.log("AUTH", "OTP verification rejected: code=${result.code}; http=${result.httpStatus ?: "none"}", "WARN")
+                    AtlasLogBuffer.log("AUTH", "OTP verification rejected: code=${safeDiagnosticApiErrorCode(result.code) ?: "missing"}; http=${result.httpStatus ?: "none"}", "WARN")
                     _state.update {
                         it.copy(
                             loading = false,
@@ -293,6 +369,9 @@ internal fun LoginViewModel.UiState.afterServerSwitch(): LoginViewModel.UiState 
     loading = false,
     error = null,
     info = null,
+    demoConfig = null,
+    demoConfigChecked = false,
+    demoConfigRequestFailed = false,
 )
 
 internal const val AUTH_NETWORK_ERROR =

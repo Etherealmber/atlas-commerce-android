@@ -109,6 +109,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
 import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.ThemeMode
 import ma.etherealmber.atlascommerce.core.security.DeviceUnlockAuthenticator
@@ -123,7 +124,8 @@ import ma.etherealmber.atlascommerce.ui.components.AtlasSkeletonBlock
 import ma.etherealmber.atlascommerce.ui.components.AtlasChip
 import ma.etherealmber.atlascommerce.ui.components.AtlasErrorCard
 import ma.etherealmber.atlascommerce.ui.components.AtlasMarkdown
-import ma.etherealmber.atlascommerce.ui.components.AtlasMark
+import ma.etherealmber.atlascommerce.ui.components.AtlasAnimatedBrand
+import ma.etherealmber.atlascommerce.ui.components.AtlasLoader
 import ma.etherealmber.atlascommerce.ui.components.AtlasSectionHeader
 import ma.etherealmber.atlascommerce.ui.components.AtlasTextField
 import ma.etherealmber.atlascommerce.ui.components.AtlasTone
@@ -268,6 +270,25 @@ internal fun mobileNavigationSuggestion(proposal: AssistProposalDto): AgentNavig
     return AgentNavigationSuggestion(destination)
 }
 
+private fun shouldOfferAgentHistoryRetry(error: String?): Boolean =
+    error?.contains("Saved conversations could not be loaded", ignoreCase = true) == true ||
+        error?.contains("historique Atlas Agent", ignoreCase = true) == true
+
+internal fun shouldShowPinnedAgentQuickActions(
+    isActive: Boolean,
+    isTabletLayout: Boolean,
+    hasMessages: Boolean,
+    quotaLocked: Boolean = false,
+    loadingContext: Boolean,
+    loadingThread: Boolean,
+): Boolean = isActive && (isTabletLayout || hasMessages || quotaLocked) && !loadingContext && !loadingThread
+
+internal fun canUseAgentQuickPrompts(state: AgentViewModel.UiState, quotaLocked: Boolean): Boolean =
+    !state.sending && !state.loadingContext && !state.loadingThread && state.savingThreadIds.isEmpty() &&
+        state.recoveringOperationIds.isEmpty() && !quotaLocked &&
+        state.unresolvedOperations.isEmpty() && state.unconfirmedReply == null && state.reviewablePrompt == null &&
+        state.historyCapability?.supportsWorkerHistory == true
+
 @Composable
 fun AgentScreen(
     user: SessionUser,
@@ -306,6 +327,7 @@ fun AgentScreen(
         focusManager.clearFocus()
     }
     val selectedAppLanguage = LocalAtlasLanguage.current
+    val pendingTextCopiedToast = atlasText("Texte en attente copié.", "Pending text copied.", "تم نسخ النص المعلق.")
     // Financial prompt access cannot be inferred from the mobile role model today: the policy
     // endpoint exposes only isAdmin, so keep money-related prompts admin-only until the API
     // provides an explicit capability set.
@@ -323,10 +345,18 @@ fun AgentScreen(
     val density = Atlas.density
     val scope = rememberCoroutineScope()
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var showQuickActionsDialog by remember { mutableStateOf(false) }
     var showWorkStatusDialog by remember { mutableStateOf(false) }
+    var threadToDelete by remember { mutableStateOf<AgentThreadSummaryDto?>(null) }
     var showDeviceUnlockDialog by remember { mutableStateOf(false) }
+    var showUnconfirmedRecoveryDialog by remember(state.activeThreadId) { mutableStateOf(false) }
+    var showPromptRetryConfirmation by remember(state.activeThreadId) { mutableStateOf(false) }
     LaunchedEffect(historyRequested) {
-        if (historyRequested) { showHistoryDialog = true; onHistoryHandled() }
+        if (historyRequested) {
+            viewModel.refreshContext(loadLatestRemoteThread = false)
+            showHistoryDialog = true
+            onHistoryHandled()
+        }
     }
     val latestUserPrompt = state.messages.lastOrNull { it.fromUser }?.text.orEmpty()
     val detectedNavigationSuggestion = remember(latestUserPrompt) { detectAgentNavigationSuggestion(latestUserPrompt) }
@@ -352,6 +382,10 @@ fun AgentScreen(
     }
 
     val quotaLocked = state.policy?.isExhausted == true
+    val quickPromptsEnabled = canUseAgentQuickPrompts(state, quotaLocked)
+    val unconfirmedPendingOperations = state.unresolvedOperations.filterNot {
+        isAgentPendingOperationSaving(it, state.savingThreadIds)
+    }
     val conversationListState = rememberLazyListState()
     var userScrolledUp by remember(state.activeThreadId) { mutableStateOf(false) }
     var agentLoadingSeconds by remember(state.activeThreadId) { mutableIntStateOf(0) }
@@ -377,7 +411,7 @@ fun AgentScreen(
             "Preparing your answer…",
             "جارٍ إعداد إجابتك…",
         )
-        else -> atlasText("Atlas Agent réfléchit…", "Atlas Agent is thinking…", "مساعد Atlas يفكر…")
+        else -> atlasText("Réflexion en cours…", "Thinking…", "جارٍ التفكير…")
     }
     val agentElapsedLabel = if (agentLoadingSeconds >= 3) {
         atlasText("${agentLoadingSeconds}s", "${agentLoadingSeconds}s", "${agentLoadingSeconds} ث")
@@ -414,7 +448,7 @@ fun AgentScreen(
     }
     // New user turns always become visible. A completed assistant turn only
     // follows automatically if the user hasn't deliberately scrolled upward.
-    LaunchedEffect(isActive, state.messages.size, state.sending) {
+    LaunchedEffect(isActive, state.messages.size, state.sending, state.unconfirmedReply?.id) {
         if (!isActive || state.loadingThread || state.messages.isEmpty()) return@LaunchedEffect
         if (state.messages.lastOrNull()?.fromUser == true) userScrolledUp = false
         if (!userScrolledUp) conversationListState.scrollToConversationEnd()
@@ -424,6 +458,68 @@ fun AgentScreen(
     LaunchedEffect(isActive, state.streamingReply.length) {
         if (!isActive || state.streamingReply.isBlank() || userScrolledUp) return@LaunchedEffect
         conversationListState.scrollToConversationEnd()
+    }
+
+    if (showUnconfirmedRecoveryDialog && (state.unconfirmedReply != null || state.reviewablePrompt != null)) {
+        AlertDialog(
+            onDismissRequest = { showUnconfirmedRecoveryDialog = false },
+            title = { Text(atlasText("Avant de renvoyer", "Before sending again", "قبل الإرسال مجدداً")) },
+            text = {
+                Text(
+                    atlasText(
+                        "Cette réponse n’a pas été confirmée. Des outils peuvent déjà avoir été exécutés. Le prompt sera replacé dans l’éditeur uniquement; rien ne sera renvoyé avant que vous appuyiez vous-même sur Envoyer.",
+                        "This reply was not confirmed. Tools may already have run. The prompt will be placed in the editor only; nothing is resent unless you press Send yourself.",
+                        "لم يتم تأكيد هذا الرد. ربما تم تشغيل الأدوات بالفعل. سيُعاد وضع الطلب في المحرر فقط؛ ولن يُرسل شيء حتى تضغط على إرسال بنفسك.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.prepareFailedPromptForReview()
+                        showUnconfirmedRecoveryDialog = false
+                    },
+                ) { Text(atlasText("Placer dans l’éditeur", "Put in editor", "وضع في المحرر")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnconfirmedRecoveryDialog = false }) {
+                    Text(
+                        if (state.unconfirmedReply != null) {
+                            atlasText("Garder le texte partiel", "Keep partial text", "الاحتفاظ بالنص الجزئي")
+                        } else atlasText("Annuler", "Cancel", "إلغاء"),
+                    )
+                }
+            },
+        )
+    }
+
+    if (showPromptRetryConfirmation && state.retryablePrompt != null) {
+        AlertDialog(
+            onDismissRequest = { showPromptRetryConfirmation = false },
+            title = { Text(atlasText("Renvoyer le prompt ?", "Send the prompt again?", "إرسال الطلب مجدداً؟")) },
+            text = {
+                Text(
+                    atlasText(
+                        "La demande précédente a peut-être atteint le serveur malgré l’erreur. Des outils peuvent déjà avoir été exécutés. Un nouvel envoi peut répéter ces actions.",
+                        "The previous request may have reached the server despite the error. Tools may already have run. Sending again could repeat those actions.",
+                        "ربما وصل الطلب السابق إلى الخادم رغم الخطأ. قد تكون الأدوات قد نُفذت بالفعل؛ وقد يؤدي الإرسال مجدداً إلى تكرارها.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPromptRetryConfirmation = false
+                        viewModel.retryUnavailablePrompt()
+                    },
+                ) { Text(atlasText("Renvoyer", "Send again", "إرسال مجدداً")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPromptRetryConfirmation = false }) {
+                    Text(atlasText("Annuler", "Cancel", "إلغاء"))
+                }
+            },
+        )
     }
 
     if (showDeviceUnlockDialog) {
@@ -527,42 +623,45 @@ fun AgentScreen(
             text = {
                 if (state.threads.isEmpty()) {
                     Text(
-                        text = atlasText("Aucune discussion enregistrée sur ce compte pour le moment.", "No conversations are saved to this account yet.", "لا توجد محادثات محفوظة لهذا الحساب حتى الآن."),
+                        text = if (shouldOfferAgentHistoryRetry(state.error)) {
+                            atlasText(
+                                "Impossible de confirmer l’historique hors ligne. Réessayez lorsque la connexion est rétablie.",
+                                "Could not confirm history while offline. Retry when the connection is restored.",
+                                "تعذر تأكيد السجل دون اتصال. أعد المحاولة عند استعادة الاتصال.",
+                            )
+                        } else {
+                            atlasText("Aucune discussion enregistrée sur ce compte pour le moment.", "No conversations are saved to this account yet.", "لا توجد محادثات محفوظة لهذا الحساب حتى الآن.")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (shouldOfferAgentHistoryRetry(state.error)) {
+                            Text(
+                                atlasText(
+                                    "Historique non actualisé. Les discussions affichées peuvent être périmées; le serveur reste la référence.",
+                                    "History could not be refreshed. These conversations may be stale; the server remains authoritative.",
+                                    "تعذر تحديث السجل. قد تكون المحادثات المعروضة قديمة؛ الخادم هو المرجع.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         state.threads.take(12).forEach { thread ->
                             val isCurrent = thread.id == state.activeThreadId
-                            AtlasCard(
-                                onClick = {
+                            AgentHistoryThreadRow(
+                                thread = thread,
+                                isCurrent = isCurrent,
+                                deleting = thread.id in state.deletingThreadIds,
+                                sendingCurrent = isCurrent && state.sending,
+                                language = selectedAppLanguage,
+                                onSelect = {
                                     viewModel.selectThread(thread)
                                     showHistoryDialog = false
                                 },
-                                padding = 10.dp,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = localizedAgentText(thread.title, selectedAppLanguage).ifBlank { atlasText("Discussion", "Conversation", "محادثة") },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = if (isCurrent) {
-                                                atlasText("Active actuellement", "Currently active", "نشطة حاليًا")
-                                            } else {
-                                                atlasText("Synchronisée Web/R2", "Synced with Web/R2", "متزامنة مع الويب وR2")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
+                                onDelete = { threadToDelete = thread; showHistoryDialog = false },
+                            )
                         }
                     }
                 }
@@ -570,17 +669,66 @@ fun AgentScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.startNewConversation()
-                        showHistoryDialog = false
-                        onToast(newConversationToast)
+                        if (viewModel.startNewConversation()) {
+                            showHistoryDialog = false
+                            onToast(newConversationToast)
+                        }
                     },
                 ) {
                     Text(atlasText("Nouvelle discussion", "New conversation", "محادثة جديدة"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showHistoryDialog = false }) {
-                    Text(atlasText("Fermer", "Close", "إغلاق"))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (shouldOfferAgentHistoryRetry(state.error)) {
+                        TextButton(onClick = { viewModel.refreshContext() }) {
+                            Text(atlasText("Réessayer", "Try again", "أعد المحاولة"))
+                        }
+                    }
+                    TextButton(onClick = { showHistoryDialog = false }) {
+                        Text(atlasText("Fermer", "Close", "إغلاق"))
+                    }
+                }
+            },
+        )
+    }
+
+    threadToDelete?.let { thread ->
+        AlertDialog(
+            onDismissRequest = { threadToDelete = null },
+            title = { Text(atlasText("Supprimer cette discussion ?", "Delete this conversation?", "حذف هذه المحادثة؟")) },
+            text = {
+                Text(if (thread.id == state.activeThreadId && state.sending) {
+                    atlasText(
+                        "Attendez la fin de la réponse avant de supprimer cette discussion.",
+                        "Wait for the current reply to finish before deleting this conversation.",
+                        "انتظر انتهاء الرد الحالي قبل حذف هذه المحادثة.",
+                    )
+                } else if (thread.id == state.activeThreadId && state.threadDirty) {
+                    atlasText(
+                        "Enregistrez d’abord les modifications non synchronisées comme copie séparée.",
+                        "First save the unsynced edits as a separate copy.",
+                        "احفظ التعديلات غير المتزامنة كنسخة منفصلة أولاً.",
+                    )
+                } else {
+                    atlasText(
+                        "La discussion ne sera retirée de l’historique qu’après confirmation du serveur.",
+                        "This conversation will be removed from history only after the server confirms deletion.",
+                        "لن تُزال هذه المحادثة من السجل إلا بعد تأكيد الخادم للحذف.",
+                    )
+                })
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { threadToDelete = null; viewModel.deleteThread(thread.id) },
+                    enabled = !(thread.id == state.activeThreadId && (state.threadDirty || state.sending)),
+                ) {
+                    Text(atlasText("Supprimer", "Delete", "حذف"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { threadToDelete = null }) {
+                    Text(atlasText("Annuler", "Cancel", "إلغاء"))
                 }
             },
         )
@@ -602,6 +750,47 @@ fun AgentScreen(
         )
     }
 
+    if (showQuickActionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickActionsDialog = false },
+            title = { Text(atlasText("Actions rapides", "Quick actions", "إجراءات سريعة")) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    AgentInlineActions(
+                        user = user,
+                        appViewModel = appViewModel,
+                        onSendPrompt = { prompt ->
+                            showQuickActionsDialog = false
+                            viewModel.sendPrompt(prompt, responseLanguage = selectedAppLanguage)
+                        },
+                        onNavigate = { suggestion ->
+                            showQuickActionsDialog = false
+                            onNavigate(suggestion)
+                        },
+                        onOpenWorkStatus = {
+                            showQuickActionsDialog = false
+                            showWorkStatusDialog = true
+                            refreshAgentWorkStatus()
+                        },
+                        onOpenDeviceUnlock = {
+                            showQuickActionsDialog = false
+                            showDeviceUnlockDialog = true
+                        },
+                        onToast = onToast,
+                        allowAssistantPrompts = quickPromptsEnabled,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickActionsDialog = false }) {
+                    Text(atlasText("Fermer", "Close", "إغلاق"))
+                }
+            },
+        )
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -614,6 +803,30 @@ fun AgentScreen(
         val composerSidePadding = if (isTabletLayout) 20.dp else density.screenPadding
         val composerSendTarget = if (isTabletLayout) 56.dp else 48.dp
         val motionEnabled = LocalAtlasAnimationsEnabled.current
+        val showPinnedQuickActions = shouldShowPinnedAgentQuickActions(
+            isActive = isActive,
+            isTabletLayout = isTabletLayout,
+            hasMessages = state.messages.isNotEmpty(),
+            quotaLocked = quotaLocked,
+            loadingContext = state.loadingContext,
+            loadingThread = state.loadingThread,
+        )
+        val quickActionsBarClearance = if (showPinnedQuickActions) 52.dp else 0.dp
+        val quickActionsPanelEnabled = !state.sending && !state.loadingContext && !state.loadingThread &&
+            state.savingThreadIds.isEmpty() && state.recoveringOperationIds.isEmpty()
+        val compactQuickPrompts = buildList {
+            quickPrompts.firstOrNull()?.let {
+                add(atlasText("Stock", "Stock", "المخزون") to it)
+            }
+            if (state.policy?.isAdmin == true) {
+                quickPrompts.getOrNull(1)?.let {
+                    add(atlasText("Ventes du jour", "Today's sales", "مبيعات اليوم") to it)
+                }
+            }
+            quickPrompts.lastOrNull()?.let {
+                add(atlasText("Demandes scan", "Scan requests", "طلبات المسح") to it)
+            }
+        }
         var composerVisible by remember { mutableStateOf(false) }
         var composerHeightPx by remember { mutableIntStateOf(0) }
         val composerClearance = with(LocalDensity.current) { composerHeightPx.toDp() + 20.dp }
@@ -633,11 +846,7 @@ fun AgentScreen(
                         top = density.cardMargin + LocalAtlasFloatingTopBarPadding.current,
                         // Leave enough scroll room for the floating composer, while letting
                         // older content continue underneath its translucent rounded edges.
-                        bottom = when {
-                            !composerVisible -> 16.dp
-                            showThinkingIndicator -> composerClearance + 64.dp
-                            else -> composerClearance
-                        },
+                        bottom = (if (composerVisible) composerClearance else 16.dp) + quickActionsBarClearance,
                     ),
                     verticalArrangement = Arrangement.spacedBy(density.itemGap),
                 ) {
@@ -659,6 +868,7 @@ fun AgentScreen(
                                 },
                                 onOpenDeviceUnlock = { showDeviceUnlockDialog = true },
                                 onToast = onToast,
+                                allowAssistantPrompts = quickPromptsEnabled,
                             )
                         }
                     }
@@ -720,6 +930,33 @@ fun AgentScreen(
                                 onNavigate = onNavigate,
                                 onThemeChoice = { messageId, mode -> viewModel.selectThemeOption(messageId, mode) },
                             )
+                        }
+                    }
+                    state.unconfirmedReply?.let { partial ->
+                        item(key = "agent_unconfirmed_${partial.id}") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                ChatBubbleRow(
+                                    message = partial,
+                                    approvingId = state.approvingId,
+                                    onCopy = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Atlas Agent", partial.text))
+                                        onToast("Texte partiel copié.")
+                                    },
+                                    onApprove = {},
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { showUnconfirmedRecoveryDialog = true }) {
+                                        Text(atlasText("Revoir le prompt", "Review prompt", "مراجعة الطلب"))
+                                    }
+                                    TextButton(onClick = viewModel::dismissFailedStreamRecovery) {
+                                        Text(atlasText("Masquer", "Dismiss", "إخفاء"))
+                                    }
+                                }
+                            }
                         }
                     }
                     if (state.updateConversationActive) {
@@ -788,12 +1025,124 @@ fun AgentScreen(
                         }
                     }
 
+                    if (showThinkingIndicator) {
+                        item(key = "agent_working_status") {
+                            AgentTypingIndicator(
+                                label = agentLoadingLabel,
+                                elapsedLabel = agentElapsedLabel,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                     if (!state.error.isNullOrBlank()) {
                         item(key = "agent_err") {
-                            AtlasErrorCard(
-                                title = atlasText("Réponse IA indisponible", "AI response unavailable", "تعذّرت استجابة الذكاء الاصطناعي"),
-                                message = atlasNotice(state.error.orEmpty(), LocalAtlasLanguage.current),
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AtlasErrorCard(
+                                    title = if (state.threadConflict) {
+                                        atlasText("Conflit de discussion", "Conversation conflict", "تعارض المحادثة")
+                                    } else {
+                                        atlasText("Réponse IA indisponible", "AI response unavailable", "تعذّرت استجابة الذكاء الاصطناعي")
+                                    },
+                                    message = atlasNotice(state.error.orEmpty(), LocalAtlasLanguage.current),
+                                )
+                                AgentConversationErrorActions(
+                                    conflict = state.threadConflict,
+                                    showRetry = (state.retryablePrompt != null && !state.threadDirty && state.unresolvedOperations.isEmpty()) ||
+                                        (state.retryableThreadId != null && !state.threadDirty),
+                                    showKeepCopy = state.threadDirty && state.messages.isNotEmpty(),
+                                    onReload = viewModel::reloadConflictedThread,
+                                    onRetry = {
+                                        if (state.retryablePrompt != null) showPromptRetryConfirmation = true
+                                        else viewModel.retryFailedThreadLoad()
+                                    },
+                                    onKeepCopy = viewModel::keepConflictAsSeparateCopy,
+                                )
+                                if (state.reviewablePrompt != null && state.unconfirmedReply == null) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = { showUnconfirmedRecoveryDialog = true }) {
+                                            Text(atlasText("Revoir le prompt", "Review prompt", "مراجعة الطلب"))
+                                        }
+                                        TextButton(onClick = viewModel::dismissFailedStreamRecovery) {
+                                            Text(atlasText("Ignorer", "Dismiss", "تجاهل"))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (state.unresolvedOperations.isNotEmpty()) {
+                        item(key = "agent_pending_recovery") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (unconfirmedPendingOperations.isNotEmpty()) {
+                                    Text(
+                                        atlasText("Sauvegarde à vérifier", "Save needs verification", "الحفظ يحتاج إلى التحقق"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                }
+                                state.unresolvedOperations.forEach { pending ->
+                                    if (isAgentPendingOperationSaving(pending, state.savingThreadIds)) {
+                                        AtlasCard(padding = 12.dp) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    atlasText("Enregistrement en cours", "Saving conversation", "جارٍ حفظ المحادثة"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(pending.title.ifBlank { "Pending conversation" }, style = MaterialTheme.typography.labelLarge)
+                                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                                Text(
+                                                    atlasText(
+                                                        "En attente de la confirmation du serveur. Le snapshot chiffré reste protégé sur cet appareil.",
+                                                        "Waiting for the server's save acknowledgement. The encrypted snapshot remains protected on this device.",
+                                                        "بانتظار تأكيد الحفظ من الخادم. تبقى اللقطة المشفرة محفوظة على هذا الجهاز.",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        AtlasErrorCard(
+                                            title = pending.title.ifBlank { "Pending conversation" },
+                                            message = if (state.historyCapability?.supportsOperationReceipts == true) atlasText(
+                                                "Accusé d’opération introuvable. Le texte chiffré est conservé; toute relecture utilise uniquement le même identifiant d’opération.",
+                                                "No matching operation receipt was found. The encrypted text is preserved; replay, when available, uses only the same operation ID.",
+                                                "لم يتم العثور على إيصال العملية. النص المشفر محفوظ وأي إعادة تشغيل تستخدم معرّف العملية نفسه فقط.",
+                                            ) else atlasText(
+                                                "Ce serveur n’annonce pas les reçus d’opération. L’enregistrement n’est pas confirmé; le texte chiffré est conservé sans nouvelle tentative automatique.",
+                                                "This server does not advertise operation receipts. The save is unconfirmed; encrypted text is preserved without an automatic retry.",
+                                                "هذا الخادم لا يعلن عن إيصالات العمليات. الحفظ غير مؤكد والنص المشفر محفوظ دون إعادة محاولة تلقائية.",
+                                            ),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(enabled = !state.sending, onClick = {
+                                                val transcript = pending.messages.joinToString("\n\n") { "${it.role}: ${it.text}" }
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Atlas Agent pending conversation", transcript))
+                                                onToast(pendingTextCopiedToast)
+                                            }) {
+                                                Text(atlasText("Copier le texte", "Copy text", "نسخ النص"))
+                                            }
+                                            TextButton(
+                                                enabled = !state.sending && state.savingThreadIds.isEmpty() &&
+                                                    state.recoveringOperationIds.isEmpty() &&
+                                                    state.historyCapability?.supportsWorkerHistory == true,
+                                                onClick = { viewModel.keepPendingOperationAsCopy(pending.operationId) },
+                                            ) {
+                                                Text(if (pending.operationId in state.recoveringOperationIds) {
+                                                    atlasText("Récupération…", "Recovering…", "جارٍ الاسترداد…")
+                                                } else {
+                                                    atlasText("Récupérer comme nouvelle discussion", "Recover as a new conversation", "استعادة كمحادثة جديدة")
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!state.recoveryMessage.isNullOrBlank()) {
+                        item(key = "agent_recovery_message") {
+                            Text(state.recoveryMessage.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     item(key = "agent_ai_disclaimer") {
@@ -819,16 +1168,42 @@ fun AgentScreen(
                     }
 
                 }
-                if (showThinkingIndicator) {
-                    AgentTypingIndicator(
-                        label = agentLoadingLabel,
-                        elapsedLabel = agentElapsedLabel,
+                if (showPinnedQuickActions) {
+                    Surface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = if (isTabletLayout) 0.dp else 10.dp)
-                            .padding(top = 8.dp, bottom = composerClearance + 8.dp),
-                    )
+                            .padding(horizontal = if (isTabletLayout) 16.dp else 12.dp)
+                            .padding(bottom = composerClearance + 4.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        shadowElevation = 3.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AssistChip(
+                                onClick = { showQuickActionsDialog = true },
+                                enabled = quickActionsPanelEnabled,
+                                label = { Text(atlasText("Actions rapides", "Quick actions", "إجراءات سريعة")) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                            )
+                            compactQuickPrompts.forEach { (label, prompt) ->
+                                AssistChip(
+                                    onClick = { viewModel.sendPrompt(prompt, responseLanguage = selectedAppLanguage) },
+                                    enabled = quickPromptsEnabled,
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                    }
                 }
                 if (!showThinkingIndicator && userScrolledUp && conversationListState.canScrollForward && state.messages.isNotEmpty()) {
                     SmallFloatingActionButton(
@@ -840,7 +1215,7 @@ fun AgentScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = composerClearance + 8.dp),
+                            .padding(end = 16.dp, bottom = composerClearance + quickActionsBarClearance + 8.dp),
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ) {
@@ -1522,7 +1897,7 @@ private fun AgentUpdateControls(
 }
 
 @Composable
-private fun ChatBubbleRow(
+internal fun ChatBubbleRow(
     message: AgentViewModel.ChatMessage,
     approvingId: String?,
     onCopy: () -> Unit,
@@ -1569,6 +1944,19 @@ private fun ChatBubbleRow(
                     color = if (isUser) userGreen else MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Column(Modifier.padding(14.dp)) {
+                        if (!isUser && message.unconfirmed) {
+                            Text(
+                                text = atlasText(
+                                    "Réponse partielle — non confirmée. Des outils peuvent déjà avoir été exécutés.",
+                                    "Partial reply — not confirmed. Tools may already have run.",
+                                    "رد جزئي — غير مؤكد. ربما تم تشغيل الأدوات بالفعل.",
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
                         if (isUser) {
                             Text(
                                 text = message.text,
@@ -1806,13 +2194,83 @@ private fun AgentAvatar() {
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            AtlasMark(size = 19.dp)
+            AtlasAnimatedBrand(
+                height = 19.dp,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                markOnly = true,
+                animateWhenVisible = true,
+            )
         }
     }
 }
 
 @Composable
-private fun AgentStartupLoadingCard() {
+internal fun AgentHistoryThreadRow(
+    thread: AgentThreadSummaryDto,
+    isCurrent: Boolean,
+    deleting: Boolean,
+    sendingCurrent: Boolean,
+    language: AppLanguage,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    AtlasCard(onClick = onSelect, padding = 10.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = localizedAgentText(thread.title, language).ifBlank { atlasText("Discussion", "Conversation", "محادثة") },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (isCurrent) atlasText("Active actuellement", "Currently active", "نشطة حاليًا")
+                    else atlasText("Synchronisée au compte", "Synced to account", "متزامنة مع الحساب"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onDelete, enabled = !deleting && !sendingCurrent) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = atlasText("Supprimer la discussion", "Delete conversation", "حذف المحادثة"),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AgentConversationErrorActions(
+    conflict: Boolean,
+    showRetry: Boolean,
+    showKeepCopy: Boolean,
+    onReload: () -> Unit,
+    onRetry: () -> Unit,
+    onKeepCopy: () -> Unit,
+) {
+    when {
+        conflict -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onReload) {
+                Text(atlasText("Recharger la version serveur", "Reload server version", "إعادة تحميل نسخة الخادم"))
+            }
+            TextButton(onClick = onKeepCopy) {
+                Text(atlasText("Garder une copie séparée", "Keep a separate copy", "الاحتفاظ بنسخة منفصلة"))
+            }
+        }
+        showRetry -> TextButton(onClick = onRetry) {
+            Text(atlasText("Réessayer", "Try again", "أعد المحاولة"))
+        }
+        showKeepCopy -> TextButton(onClick = onKeepCopy) {
+            Text(atlasText("Enregistrer comme copie séparée", "Save as separate copy", "حفظ كنسخة منفصلة"))
+        }
+    }
+}
+
+@Composable
+internal fun AgentStartupLoadingCard() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -1838,7 +2296,7 @@ private fun AgentStartupLoadingCard() {
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                AtlasTypingDots()
+                AtlasLoader(size = 22.dp, contentDescription = atlasText("Chargement", "Loading", "جارٍ التحميل"))
             }
         }
         AtlasChatSkeleton(Modifier.fillMaxWidth())
@@ -1851,36 +2309,48 @@ private fun AgentTypingIndicator(
     elapsedLabel: String?,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    AtlasCard(
         modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 4.dp,
-        shadowElevation = 9.dp,
+        padding = 12.dp,
+        animateSize = false,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AtlasAgentMascot(Modifier.size(30.dp), isThinking = true)
-            Spacer(Modifier.width(12.dp))
-            AtlasTypingDots()
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = label,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AtlasAgentMascot(Modifier.size(26.dp), isThinking = true)
+            Spacer(Modifier.width(10.dp))
+            Column(
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (elapsedLabel != null) {
-                Spacer(Modifier.width(10.dp))
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = elapsedLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = atlasText("Atlas Agent", "Atlas Agent", "مساعد Atlas"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AtlasTypingDots()
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (elapsedLabel != null) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Text(
+                        text = elapsedLabel,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -1896,6 +2366,9 @@ private suspend fun LazyListState.scrollToConversationEnd() {
     val finalIndex = (layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
     val lastItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == finalIndex }
     val viewportSize = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-    val overflow = ((lastItem?.size ?: 0) - viewportSize).coerceAtLeast(0)
-    scrollToItem(finalIndex, scrollOffset = overflow)
+    // scrollToItem places the target at the viewport top by default. A negative offset
+    // aligns short (or zero-height trailing) items at the viewport bottom; without it,
+    // the last chat row can be pushed above the visible tablet viewport.
+    val bottomAlignedOffset = (lastItem?.size ?: 0) - viewportSize
+    scrollToItem(finalIndex, scrollOffset = bottomAlignedOffset)
 }

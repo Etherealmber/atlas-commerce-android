@@ -23,7 +23,10 @@ import ma.etherealmber.atlascommerce.data.OfflineCache
 import ma.etherealmber.atlascommerce.data.model.AgentPolicyDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadDetailDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadMessageDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadMetaDto
 import ma.etherealmber.atlascommerce.data.model.AgentThreadSummaryDto
+import ma.etherealmber.atlascommerce.data.model.AgentThreadWriteAckDto
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
 import ma.etherealmber.atlascommerce.data.model.AlertItemDto
 import ma.etherealmber.atlascommerce.data.model.AssistApproveDto
 import ma.etherealmber.atlascommerce.data.model.AssistApproveRequest
@@ -43,6 +46,7 @@ import ma.etherealmber.atlascommerce.data.model.FinancePeriodDto
 import ma.etherealmber.atlascommerce.data.model.CreateProductRequest
 import ma.etherealmber.atlascommerce.data.model.CreatedInvoiceDto
 import ma.etherealmber.atlascommerce.data.model.DashboardDto
+import ma.etherealmber.atlascommerce.data.model.DailyMetricsDto
 import ma.etherealmber.atlascommerce.data.model.EmployeeDto
 import ma.etherealmber.atlascommerce.data.model.EmployeeUpdateRequest
 import ma.etherealmber.atlascommerce.data.model.EmployeeResignRequest
@@ -51,6 +55,8 @@ import ma.etherealmber.atlascommerce.data.model.ExpenseDeleteRequest
 import ma.etherealmber.atlascommerce.data.model.FinanceMonthlyDto
 import ma.etherealmber.atlascommerce.data.model.FinanceStatementDto
 import ma.etherealmber.atlascommerce.data.model.InvoiceDto
+import ma.etherealmber.atlascommerce.data.model.InventoryLocationDto
+import ma.etherealmber.atlascommerce.data.model.InventoryPlacementDto
 import ma.etherealmber.atlascommerce.data.model.PayrollPageDto
 import ma.etherealmber.atlascommerce.data.model.MobileActionDto
 import ma.etherealmber.atlascommerce.data.model.MobileActionMetaDto
@@ -75,6 +81,16 @@ import ma.etherealmber.atlascommerce.data.model.SubmitProductRequestBody
 import javax.inject.Inject
 import javax.inject.Singleton
 
+internal fun agentUnavailableMessage(code: String, workerMessage: String?): String {
+    val detail = workerMessage?.trim()?.takeIf(String::isNotBlank)
+    val lead = when (code) {
+        "no_key" -> "Atlas Agent n’est pas configuré sur le Worker."
+        "AGENT_STORAGE_UNAVAILABLE" -> "L’historique Atlas Agent est temporairement indisponible."
+        else -> "Le service Atlas Agent est temporairement indisponible (503)."
+    }
+    return listOfNotNull(lead, detail).joinToString(" ")
+}
+
 /** Outcome of submitting a product: Admins create immediately; all other roles notify Admin immediately. */
 sealed interface ProductSubmissionOutcome {
     data class CreatedDirectly(val product: ProductDto) : ProductSubmissionOutcome
@@ -89,8 +105,45 @@ class CommerceRepository @Inject constructor(
     private val moshi: Moshi,
 ) {
 
-    suspend fun dashboard(): ApiResult<DashboardDto> =
-        runner.envelope { apiProvider.api().dashboard() }
+    private data class TimedValue<T>(val savedAt: Long, val value: T)
+    private val dashboardCache = java.util.concurrent.ConcurrentHashMap<String, TimedValue<DashboardDto>>()
+    private val dailyMetricsCache = java.util.concurrent.ConcurrentHashMap<String, TimedValue<DailyMetricsDto>>()
+    private val financeMonthlyCache = java.util.concurrent.ConcurrentHashMap<String, TimedValue<FinanceMonthlyDto>>()
+    private val homeCacheTtlMillis = 60_000L
+
+    suspend fun dashboard(cacheKey: String? = null, forceRefresh: Boolean = false): ApiResult<DashboardDto> {
+        val key = cacheKey?.let { "dashboard:$it" }
+        if (!forceRefresh && key != null) dashboardCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt < homeCacheTtlMillis }?.let {
+            return ApiResult.Success(it.value)
+        }
+        val result = runner.envelope { apiProvider.api().dashboard() }
+        if (result is ApiResult.Success && key != null) dashboardCache[key] = TimedValue(System.currentTimeMillis(), result.data)
+        return result
+    }
+
+    suspend fun dailyMetrics(cacheKey: String? = null, forceRefresh: Boolean = false): ApiResult<DailyMetricsDto> {
+        val key = cacheKey?.let { "daily-metrics:$it" }
+        if (!forceRefresh && key != null) dailyMetricsCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt < homeCacheTtlMillis }?.let {
+            return ApiResult.Success(it.value)
+        }
+        val result = runner.envelope { apiProvider.api().dailyMetrics() }
+        if (result is ApiResult.Success && key != null) dailyMetricsCache[key] = TimedValue(System.currentTimeMillis(), result.data)
+        return result
+    }
+
+    suspend fun financeMonthly(
+        period: String? = null,
+        cacheKey: String? = null,
+        forceRefresh: Boolean = false,
+    ): ApiResult<FinanceMonthlyDto> {
+        val key = cacheKey?.let { "finance:$it:${period ?: "current"}" }
+        if (!forceRefresh && key != null) financeMonthlyCache[key]?.takeIf { System.currentTimeMillis() - it.savedAt < homeCacheTtlMillis }?.let {
+            return ApiResult.Success(it.value)
+        }
+        val result = runner.envelope { apiProvider.api().financeMonthly(period) }
+        if (result is ApiResult.Success && key != null) financeMonthlyCache[key] = TimedValue(System.currentTimeMillis(), result.data)
+        return result
+    }
 
     /** Fetches only the authenticated user's work page. This endpoint is not cached offline. */
     suspend fun mobileWorkStatus(
@@ -112,14 +165,17 @@ class CommerceRepository @Inject constructor(
     suspend fun productUnits(): ApiResult<List<ProductUnitDto>> =
         runner.envelope { apiProvider.api().productUnits() }
 
+    suspend fun inventoryLocations(): ApiResult<List<InventoryLocationDto>> =
+        runner.envelope { apiProvider.api().inventoryLocations() }
+
+    suspend fun inventoryPlacements(productId: Long): ApiResult<InventoryPlacementDto> =
+        runner.envelope { apiProvider.api().inventoryPlacements(productId) }
+
     suspend fun clients(): ApiResult<List<ClientDto>> =
         runner.envelope { apiProvider.api().clients() }
 
     suspend fun invoices(kind: String = "all", clientId: Long? = null): ApiResult<List<InvoiceDto>> =
         runner.envelope { apiProvider.api().invoices(kind, clientId) }
-
-    suspend fun financeMonthly(period: String? = null): ApiResult<FinanceMonthlyDto> =
-        runner.envelope { apiProvider.api().financeMonthly(period) }
 
     suspend fun financePeriod(period: String): ApiResult<FinancePeriodDto> =
         runner.envelope { apiProvider.api().financePeriod(period) }
@@ -575,27 +631,49 @@ class CommerceRepository @Inject constructor(
         runner.envelope { apiProvider.api().listAgentThreads() }
 
     suspend fun getAgentThread(id: String): ApiResult<AgentThreadDetailDto> =
-        runner.envelope { apiProvider.api().getAgentThread(id) }
+        when (val result = runner.envelopeRaw { apiProvider.api().getAgentThread(id) }) {
+            is ApiResult.Failure -> result
+            is ApiResult.Success -> {
+                val envelope = result.data
+                val detail = envelope.data
+                if (detail == null) {
+                    ApiResult.Failure("THREAD_DETAIL_EMPTY", "The server returned no conversation detail.")
+                } else {
+                    ApiResult.Success(
+                        detail.copy(
+                            meta = AgentThreadMetaDto(
+                                version = detail.meta?.version ?: envelope.meta?.version,
+                                operationId = detail.meta?.operationId ?: envelope.meta?.operationId,
+                                currentVersion = detail.meta?.currentVersion ?: envelope.meta?.currentVersion,
+                                empty = detail.meta?.empty ?: envelope.meta?.empty,
+                                storage = detail.meta?.storage ?: envelope.meta?.storage,
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
 
     suspend fun putAgentThread(
         id: String,
         title: String,
         messages: List<AgentThreadMessageDto>,
-    ): ApiResult<Unit> {
-        val res = runner.status {
-            apiProvider.api().putAgentThread(
-                id = id,
-                body = PutAgentThreadRequest(
-                    title = title.trim().ifBlank { "Discussion" }.take(48),
-                    messages = messages.takeLast(40),
-                ),
-            )
-        }
-        return when (res) {
-            is ApiResult.Failure -> res
-            is ApiResult.Success -> ApiResult.Success(Unit)
-        }
+        expectedVersion: String?,
+        operationId: String? = null,
+    ): ApiResult<AgentThreadWriteAckDto> = runner.envelope {
+        apiProvider.api().putAgentThread(
+            id = id,
+            body = PutAgentThreadRequest(
+                title = title.trim().ifBlank { "Discussion" }.take(48),
+                messages = messages,
+                expectedVersion = ExplicitNullableString(expectedVersion),
+                operationId = operationId,
+            ),
+        )
     }
+
+    suspend fun getAgentWriteReceipt(id: String, operationId: String): ApiResult<AgentThreadWriteAckDto> =
+        runner.envelope { apiProvider.api().getAgentWriteReceipt(id, operationId) }
 
     suspend fun deleteAgentThread(id: String): ApiResult<Unit> {
         val res = runner.status { apiProvider.api().deleteAgentThread(id) }
@@ -630,6 +708,7 @@ class CommerceRepository @Inject constructor(
 
         return runner.envelope {
             apiProvider.api().assistChat(
+                responseLanguage.tag,
                 AssistChatRequest(
                     message = outboundPrompt,
                     userMessage = cleanQuestion,
@@ -668,32 +747,21 @@ class CommerceRepository @Inject constructor(
         )
         return withContext(Dispatchers.IO) {
             try {
-                val response = apiProvider.api().assistChatStream(request)
-                if (response.code() == 404) {
-                    // Compatibility fallback is only used before an SSE body has opened.
-                    response.errorBody()?.close()
-                    val fallback = assistChat(
-                        message = cleanQuestion,
-                        role = role,
-                        username = username,
-                        threadId = threadId,
-                        images = images,
-                        documents = documents,
-                        responseLanguage = responseLanguage,
-                    )
-                    if (fallback is ApiResult.Success) onToken(fallback.data.reply)
-                    return@withContext fallback
-                }
+                val response = apiProvider.api().assistChatStream(responseLanguage.tag, request)
                 if (!response.isSuccessful) {
                     val raw = response.errorBody()?.use { it.string() }.orEmpty()
                     val payload = runCatching { moshi.adapter(ApiErrorPayload::class.java).fromJson(raw) }.getOrNull()
+                    val code = safeAssistStreamCode(payload?.code, "HTTP_${response.code()}")
                     return@withContext ApiResult.Failure(
-                        code = payload?.code ?: "HTTP_${response.code()}",
-                        message = payload?.error ?: payload?.message ?: "Atlas Agent indisponible (${response.code()}).",
+                        code = code,
+                        message = assistStreamFailureMessage(responseLanguage, code, response.code()),
                         httpStatus = response.code(),
                     )
                 }
-                val body = response.body() ?: return@withContext ApiResult.Failure("EMPTY_STREAM", "Le serveur n'a pas ouvert le flux Atlas Agent.")
+                val body = response.body() ?: return@withContext ApiResult.Failure(
+                    "EMPTY_STREAM",
+                    assistStreamFailureMessage(responseLanguage, "EMPTY_STREAM"),
+                )
                 var completed: AssistChatResponseDto? = null
                 var streamFailure: ApiResult.Failure? = null
                 val frameParser = AssistSseFrameParser { frame ->
@@ -709,15 +777,17 @@ class CommerceRepository @Inject constructor(
                             tool?.let(onTool)
                         }
                         "done" -> {
-                            completed = runCatching {
-                                moshi.adapter(AssistChatResponseDto::class.java).fromJson(frame.data)
-                            }.getOrNull()
+                            when (val done = parseAssistDoneFrame(frame.data, moshi, responseLanguage)) {
+                                is ApiResult.Success -> completed = done.data
+                                is ApiResult.Failure -> streamFailure = done
+                            }
                         }
                         "error" -> {
                             val json = runCatching { JSONObject(frame.data) }.getOrNull()
+                            val code = safeAssistStreamCode(json?.optString("code"))
                             streamFailure = ApiResult.Failure(
-                                code = json?.optString("code")?.takeIf { it.isNotBlank() } ?: "STREAM_ERROR",
-                                message = json?.optString("error")?.takeIf { it.isNotBlank() } ?: "Erreur du flux Atlas Agent.",
+                                code = code,
+                                message = assistStreamFailureMessage(responseLanguage, code),
                             )
                         }
                         else -> Unit // Unknown event names are forward-compatible and ignored.
@@ -730,13 +800,19 @@ class CommerceRepository @Inject constructor(
                     }
                     frameParser.finish()
                 }
-                finishAssistSse(completed, streamFailure)
+                finishAssistSse(completed, streamFailure, responseLanguage)
             } catch (c: CancellationException) {
                 throw c
-            } catch (e: IOException) {
-                ApiResult.Failure(ApiRunner.CODE_NETWORK, e.message ?: "Connexion au flux Atlas Agent interrompue.")
-            } catch (t: Throwable) {
-                ApiResult.Failure("STREAM_ERROR", t.message ?: "Impossible de lire la réponse Atlas Agent.")
+            } catch (_: IOException) {
+                ApiResult.Failure(
+                    ApiRunner.CODE_NETWORK,
+                    assistStreamFailureMessage(responseLanguage, ApiRunner.CODE_NETWORK),
+                )
+            } catch (_: Throwable) {
+                ApiResult.Failure(
+                    "STREAM_ERROR",
+                    assistStreamFailureMessage(responseLanguage, "STREAM_ERROR"),
+                )
             }
         }
     }

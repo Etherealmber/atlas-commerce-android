@@ -2,6 +2,8 @@ package ma.etherealmber.atlascommerce.di
 
 import android.util.Log
 import com.squareup.moshi.Moshi
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableString
+import ma.etherealmber.atlascommerce.data.model.ExplicitNullableStringJsonAdapter
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import dagger.Binds
 import dagger.Module
@@ -14,13 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import ma.etherealmber.atlascommerce.BuildConfig
 import ma.etherealmber.atlascommerce.core.net.AtlasDiagnosticDns
-import ma.etherealmber.atlascommerce.core.net.AtlasHeaderInterceptor
 import ma.etherealmber.atlascommerce.core.net.fingerprintForRequest
 import ma.etherealmber.atlascommerce.core.net.AtlasNetworkEventListener
 import ma.etherealmber.atlascommerce.core.net.SessionEvents
-import ma.etherealmber.atlascommerce.core.net.SessionGuardInterceptor
-import ma.etherealmber.atlascommerce.core.net.RoleRefreshInterceptor
-import ma.etherealmber.atlascommerce.core.net.SafeReadRetryInterceptor
 import ma.etherealmber.atlascommerce.core.net.TokenHolder
 import ma.etherealmber.atlascommerce.core.security.DeviceIdentity
 import ma.etherealmber.atlascommerce.core.update.AndroidUpdateNotifier
@@ -45,6 +43,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideMoshi(): Moshi = Moshi.Builder()
+        .add(ExplicitNullableString::class.java, ExplicitNullableStringJsonAdapter())
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
@@ -74,25 +73,14 @@ object AppModule {
             }
             redactHeader("Authorization")
         }
-        return OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(45, TimeUnit.SECONDS)
-            .dns(AtlasDiagnosticDns())
-            .eventListenerFactory(AtlasNetworkEventListener.Factory)
-            // Keep OkHttp's broad retries off because writes (login/OTP/mutations) must not
-            // replay silently. SafeReadRetryInterceptor adds one bounded retry to GET/HEAD only.
-            .retryOnConnectionFailure(false)
-            .addInterceptor(AtlasHeaderInterceptor(tokenHolder, deviceIdentity))
-            // The explicit legacy ROLE_CHANGED contract rotates the bearer and retries once.
-            .addInterceptor(RoleRefreshInterceptor(tokenHolder, { deviceIdentity.fingerprintForRequest() }, sessionEvents, moshi))
-            // Retry the same fully-headered request once only for safe reads; POST credentials
-            // and mutations are never replayed, and TLS/protocol failures are not retried.
-            .addInterceptor(SafeReadRetryInterceptor())
-            .addInterceptor(SessionGuardInterceptor(sessionEvents))
-            .addInterceptor(logging)
-            .build()
+        return createProductionAtlasApiClient(
+            tokenHolder = tokenHolder,
+            deviceFingerprint = { deviceIdentity.fingerprintForRequest() },
+            userAgent = { deviceIdentity.userAgent },
+            sessionEvents = sessionEvents,
+            moshi = moshi,
+            logging = logging,
+        )
     }
 
     /**

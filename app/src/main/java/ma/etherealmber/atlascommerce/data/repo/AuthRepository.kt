@@ -4,6 +4,7 @@ import ma.etherealmber.atlascommerce.core.net.ApiProvider
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.core.net.ApiRunner
 import ma.etherealmber.atlascommerce.data.model.ActionAckDto
+import ma.etherealmber.atlascommerce.data.model.DemoConfigDto
 import ma.etherealmber.atlascommerce.data.model.LoginRequest
 import ma.etherealmber.atlascommerce.data.model.LoginResponse
 import ma.etherealmber.atlascommerce.data.model.MeDto
@@ -27,16 +28,25 @@ class AuthRepository @Inject constructor(
     private val runner: ApiRunner,
 ) {
 
-    suspend fun login(username: String, password: String, fingerprint: String): ApiResult<LoginResponse> =
-        runner.status {
-            apiProvider.api().login(
-                LoginRequest(
-                    username = username,
-                    password = password,
-                    fingerprint = fingerprint,
-                ),
-            )
-        }
+    suspend fun demoConfig(): ApiResult<DemoConfigDto> =
+        runner.envelope { apiProvider.api().demoConfig() }
+
+    suspend fun login(
+        username: String,
+        password: String,
+        fingerprint: String,
+        client: String = "android",
+    ): ApiResult<LoginResponse> = runner.status {
+        apiProvider.api().login(
+            client = client,
+            body = LoginRequest(
+                username = username,
+                password = password,
+                fingerprint = fingerprint,
+                client = client,
+            ),
+        )
+    }
 
     /** Returns whether the Worker actually marked the current device resumable. */
     suspend fun logout(): ApiResult<ActionAckDto> =
@@ -122,21 +132,21 @@ class AuthRepository @Inject constructor(
         email: String? = null,
         phone: String? = null,
         avatarUrl: String? = null,
-    ): ApiResult<Unit> {
-        val res = runner.status {
-            apiProvider.api().updateMe(
-                ProfileUpdateRequest(
-                    displayName = displayName,
-                    email = email,
-                    phone = phone,
-                    avatarUrl = avatarUrl,
-                ),
-            )
-        }
-        return when (res) {
-            is ApiResult.Failure -> res
-            is ApiResult.Success -> ApiResult.Success(Unit)
-        }
+        jobTitle: String? = null,
+        workingHours: String? = null,
+        timezone: String? = null,
+    ): ApiResult<MeDto> = runner.envelope {
+        apiProvider.api().updateMe(
+            ProfileUpdateRequest(
+                displayName = displayName,
+                email = email,
+                phone = phone,
+                avatarUrl = avatarUrl,
+                jobTitle = jobTitle,
+                workingHours = workingHours,
+                timezone = timezone,
+            ),
+        )
     }
 
     suspend fun devices(): ApiResult<List<TrustedDeviceDto>> =

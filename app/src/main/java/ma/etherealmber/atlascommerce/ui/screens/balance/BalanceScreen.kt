@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -65,7 +64,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -411,6 +409,7 @@ fun BalanceScreen(
     var reportSelection by remember { mutableStateOf(FinanceReportSelection()) }
     var showReportSelection by remember { mutableStateOf(false) }
     var showEntryDialog by remember { mutableStateOf(false) }
+    var entryMenuExpanded by remember { mutableStateOf(false) }
     var pendingExpenseDelete by remember { mutableStateOf<FinanceStatementRowDto?>(null) }
     var expenseDeletePassword by remember { mutableStateOf("") }
     var entryKind by remember { mutableStateOf(EntryKind.EXPENSE) }
@@ -586,59 +585,100 @@ fun BalanceScreen(
             item(key = "balance-heading") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(
-                        start = 16.dp,
-                        end = 12.dp,
+                        start = 8.dp,
+                        end = 4.dp,
                         top = 10.dp + LocalAtlasFloatingTopBarPadding.current,
                         bottom = 8.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        atlasText("Trésorerie · créances · mouvements", "Cash · receivables · transactions", "الخزينة · المستحقات · الحركات"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val compactHeading = maxWidth < 400.dp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    atlasText("Trésorerie", "Cash flow", "الخزينة"),
+                                    style = if (compactHeading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    atlasText(
+                                        "Soldes et mouvements de la période",
+                                        "Balances and activity for this period",
+                                        "الأرصدة والحركات لهذه الفترة",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    entryKind = EntryKind.EXPENSE
+                                    showEntryDialog = true
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    atlasText("Dépense", "Expense", "مصروف"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { entryMenuExpanded = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = atlasText("Autres types d’écriture", "More entry types", "أنواع قيود أخرى"),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = entryMenuExpanded,
+                                    onDismissRequest = { entryMenuExpanded = false },
+                                ) {
+                                    EntryKind.entries.filterNot { it == EntryKind.EXPENSE }.forEach { kind ->
+                                        DropdownMenuItem(
+                                            text = { Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic)) },
+                                            leadingIcon = { Icon(kind.icon, contentDescription = null) },
+                                            onClick = {
+                                                entryMenuExpanded = false
+                                                entryKind = kind
+                                                showEntryDialog = true
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = refreshBalance,
+                                enabled = !state.refreshing,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                if (state.refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser les soldes"), modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
+                    MonthSelector(
+                        selectedPeriod = state.selectedPeriod,
+                        onSelect = viewModel::selectPeriod,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        MonthSelector(selectedPeriod = state.selectedPeriod, onSelect = viewModel::selectPeriod)
-                        IconButton(onClick = refreshBalance, enabled = !state.refreshing) {
-                            if (state.refreshing) CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser les soldes"))
-                        }
-                    }
-                }
-            }
-            item(key = "balance-entry-actions") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    EntryKind.entries.forEach { kind ->
-                        val open = {
-                            entryKind = kind
-                            showEntryDialog = true
-                        }
-                        if (kind == EntryKind.EXPENSE) {
-                            Button(onClick = open) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.width(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
-                            }
-                        } else {
-                            FilledTonalButton(onClick = open) {
-                                Icon(kind.icon, contentDescription = null, modifier = Modifier.width(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
-                            }
-                        }
-                    }
                 }
             }
             item(key = "balance-sections") {
@@ -679,6 +719,18 @@ fun BalanceScreen(
                     when (section) {
                     BalanceSection.MOVEMENTS -> {
                         val finance = state.finance
+                        if (finance != null) {
+                            item(key = "balance-summary") {
+                                BalanceSummary(
+                                    opening = finance.openingBalance,
+                                    closing = finance.closingBalance,
+                                    income = finance.salesReceived,
+                                    outflows = finance.expenses + finance.payrollPaid + finance.supplierPaid,
+                                    currency = finance.currency,
+                                    compact = maxWidth < 600.dp,
+                                )
+                            }
+                        }
                         state.periodBreakdown?.let { periodData ->
                             item(key = "cash-bank-summary") {
                                 CashBankDashboard(periodData, finance?.currency ?: periodData.currency)
@@ -697,16 +749,6 @@ fun BalanceScreen(
                             }
                         }
                         if (finance != null) {
-                            item(key = "balance-summary") {
-                                BalanceSummary(
-                                    opening = finance.openingBalance,
-                                    closing = finance.closingBalance,
-                                    income = finance.salesReceived,
-                                    outflows = finance.expenses + finance.payrollPaid + finance.supplierPaid,
-                                    currency = finance.currency,
-                                    compact = maxWidth < 600.dp,
-                                )
-                            }
                             item(key = "flow-panels") {
                                 val breakdown = state.periodBreakdown
                                 val outflows = if (breakdown != null) {
@@ -902,32 +944,89 @@ fun BalanceScreen(
     }
 
 @Composable
-private fun MonthSelector(selectedPeriod: String?, onSelect: (String) -> Unit) {
+private fun MonthSelector(
+    selectedPeriod: String?,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val locale = atlasLocale()
     val now = remember { YearMonth.now() }
-    val periods = remember(now) { (0..23).map { now.minusMonths(it.toLong()) } }
-    var expanded by remember { mutableStateOf(false) }
+    // Keep the same rolling 24-month history, but make its year and month controls explicit.
+    // Deriving both menus from this list prevents future months or unsupported years being picked.
+    val availablePeriods = remember(now) { availableFinancePeriods(now) }
+    val availableYears = remember(availablePeriods) { availablePeriods.map { it.year }.distinct() }
     val current = selectedPeriod?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-    Box {
-        FilledTonalButton(onClick = { expanded = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(current?.let { monthLabel(it, locale) } ?: atlasText("Mois"), style = MaterialTheme.typography.labelLarge)
-            Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir un mois"))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            periods.forEach { month ->
-                DropdownMenuItem(
-                    text = { Text(monthLabel(month, locale)) },
-                    onClick = { expanded = false; onSelect(month.toString()) },
+        ?.takeIf { it in availablePeriods }
+        ?: availablePeriods.first()
+    val monthsInSelectedYear = availablePeriods.filter { it.year == current.year }
+    var monthMenuExpanded by remember { mutableStateOf(false) }
+    var yearMenuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) {
+            FilledTonalButton(
+                onClick = { monthMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    monthName(current, locale),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir un mois", "Choose month", "اختر الشهر"))
+            }
+            DropdownMenu(expanded = monthMenuExpanded, onDismissRequest = { monthMenuExpanded = false }) {
+                monthsInSelectedYear.forEach { month ->
+                    DropdownMenuItem(
+                        text = { Text(monthName(month, locale)) },
+                        onClick = { monthMenuExpanded = false; onSelect(month.toString()) },
+                    )
+                }
+            }
+        }
+        Box(Modifier.widthIn(min = 92.dp, max = 116.dp)) {
+            FilledTonalButton(
+                onClick = { yearMenuExpanded = true },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    current.year.toString(),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                )
+                Icon(Icons.Outlined.ExpandMore, contentDescription = atlasText("Choisir une année", "Choose year", "اختر السنة"))
+            }
+            DropdownMenu(expanded = yearMenuExpanded, onDismissRequest = { yearMenuExpanded = false }) {
+                availableYears.forEach { year ->
+                    DropdownMenuItem(
+                        text = { Text(year.toString()) },
+                        onClick = {
+                            yearMenuExpanded = false
+                            monthsInYearFor(availablePeriods, year).firstOrNull()?.let { onSelect(it.toString()) }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
-private fun monthLabel(month: YearMonth, locale: Locale): String {
+private fun monthName(month: YearMonth, locale: Locale): String {
     val name = month.month.getDisplayName(TextStyle.FULL, locale)
-    return "${name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }} ${month.year}"
+    return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }
+
+private fun monthsInYearFor(periods: List<YearMonth>, year: Int): List<YearMonth> =
+    periods.filter { it.year == year }
 
 @Composable
 private fun BalanceClosingCard(closing: Double, currency: String, modifier: Modifier = Modifier) {

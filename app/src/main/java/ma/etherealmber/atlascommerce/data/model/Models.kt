@@ -149,8 +149,30 @@ data class GitHubReleaseDto(
 data class GitHubReleaseAuthorDto(val login: String? = null, @Json(name = "html_url") val htmlUrl: String? = null)
 
 // ---------------------------------------------------------------------------
-// Authentication, profile & QR / connected devices
+// Authentication, demo sessions, profile & QR / connected devices
 // ---------------------------------------------------------------------------
+
+@JsonClass(generateAdapter = true)
+data class DemoConfigDto(
+    val enabled: Boolean = false,
+    val highlight: Boolean = false,
+    val username: String = "test",
+    val password: String = "test",
+    val minutes: Int = 20,
+    @Json(name = "window_hours") val windowHours: Int = 24,
+    val message: String? = null,
+    @Json(name = "real_password_configured") val realPasswordConfigured: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class DemoInfoDto(
+    val active: Boolean = false,
+    val state: String = "active",
+    val minutes: Int = 20,
+    @Json(name = "window_hours") val windowHours: Int = 24,
+    @Json(name = "started_at") val startedAt: Long = 0L,
+    @Json(name = "expires_at") val expiresAt: Long = 0L,
+)
 
 @JsonClass(generateAdapter = true)
 data class UserReportRequest(
@@ -159,6 +181,7 @@ data class UserReportRequest(
     val contact: String? = null,
     val page: String? = null,
     val version: String? = null,
+    val platform: String = "android",
 )
 
 @JsonClass(generateAdapter = true)
@@ -211,6 +234,7 @@ data class LoginResponse(
     val displayName: String? = null,
     val authMethod: String? = null,
     val message: String? = null,
+    @Json(name = "demo") val demo: DemoInfoDto? = null,
     override val error: String? = null,
     override val code: String? = null,
 ) : ApiStatus
@@ -227,6 +251,10 @@ data class MeDto(
     val email: String? = null,
     val phone: String? = null,
     @Json(name = "avatar_url") val avatarUrl: String? = null,
+    @Json(name = "job_title") val jobTitle: String? = null,
+    @Json(name = "working_hours") val workingHours: String? = null,
+    val timezone: String? = null,
+    @Json(name = "profile_updated_at") val profileUpdatedAt: String? = null,
     @Json(name = "reputationScore") val reputationScore: Int? = null,
     /** Set only by the startup validator after the legacy role-refresh endpoint succeeds. */
     @Json(ignore = true) val startupRoleRefreshValidated: Boolean = false,
@@ -238,6 +266,9 @@ data class ProfileUpdateRequest(
     val email: String? = null,
     val phone: String? = null,
     @Json(name = "avatar_url") val avatarUrl: String? = null,
+    @Json(name = "job_title") val jobTitle: String? = null,
+    @Json(name = "working_hours") val workingHours: String? = null,
+    val timezone: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -369,6 +400,18 @@ data class CompanySettingsDto(
 )
 
 // ---------------------------------------------------------------------------
+// Daily dashboard analytics
+// ---------------------------------------------------------------------------
+
+@JsonClass(generateAdapter = true)
+data class DailyMetricsDto(
+    val days: Int = 0,
+    val dates: List<String> = emptyList(),
+    val series: Map<String, List<Double?>> = emptyMap(),
+    val kinds: Map<String, String> = emptyMap(),
+)
+
+// ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
 
@@ -429,6 +472,15 @@ data class EmployeeDto(
     val category: String = "",
     @Json(name = "employment_status") val employmentStatus: String = "",
     @Json(name = "joined_date") val joinedDate: String = "",
+    @Json(name = "contract_type") val contractType: String = "",
+    @Json(name = "weekly_hours") val weeklyHours: Double? = null,
+    @Json(name = "date_of_birth") val dateOfBirth: String = "",
+    val nationality: String = "",
+    @Json(name = "national_id") val nationalId: String = "",
+    @Json(name = "tax_id") val taxId: String = "",
+    @Json(name = "social_insurance") val socialInsurance: String = "",
+    @Json(name = "health_insurance") val healthInsurance: String = "",
+    val rib: String = "",
     val active: Int = 1,
     @Json(name = "pay_amount") val payAmount: Double = 0.0,
     @Json(name = "pay_cycle_type") val payCycleType: String = "monthly",
@@ -942,6 +994,67 @@ data class StockAdjustmentRequestDto(
     @Json(name = "stock_after") val stockAfter: Double? = null,
 )
 
+@JsonClass(generateAdapter = true)
+data class InventoryLocationDto(
+    val id: Long = 0,
+    val code: String = "",
+    val name: String = "",
+    @Json(name = "is_default") val isDefaultRaw: Any? = null,
+) {
+    val isDefault: Boolean
+        get() = when (val value = isDefaultRaw) {
+            is Boolean -> value
+            is Number -> value.toInt() != 0
+            is String -> value == "1" || value.equals("true", ignoreCase = true)
+            else -> false
+        }
+}
+
+@JsonClass(generateAdapter = true)
+data class InventoryPlacementDto(
+    @Json(name = "product_id") val productId: Long = 0,
+    @Json(name = "product_name") val productName: String = "",
+    val total: Double = 0.0,
+    val placements: List<InventoryLocationPlacementDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class InventoryLocationPlacementDto(
+    @Json(name = "location_id") val locationId: Long = 0,
+    val code: String = "",
+    val name: String = "",
+    val quantity: Double = 0.0,
+    val revision: Long? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class InventoryOfflineOperationRequest(
+    @Json(name = "operation_id") val operationId: String,
+    val kind: String,
+    @Json(name = "product_id") val productId: Long,
+    @Json(name = "location_id") val locationId: Long,
+    @Json(name = "quantity_delta") val quantityDelta: Double? = null,
+    @Json(name = "counted_quantity") val countedQuantity: Double? = null,
+    @Json(name = "observed_quantity") val observedQuantity: Double? = null,
+    @Json(name = "observed_revision") val observedRevision: Long? = null,
+    val note: String = "",
+    @Json(name = "client_occurred_at") val clientOccurredAt: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class InventoryOfflineOperationResultDto(
+    @Json(name = "operation_id") val operationId: String = "",
+    val kind: String = "",
+    @Json(name = "product_id") val productId: Long = 0,
+    @Json(name = "location_id") val locationId: Long = 0,
+    @Json(name = "previous_quantity") val previousQuantity: Double = 0.0,
+    @Json(name = "new_quantity") val newQuantity: Double = 0.0,
+    @Json(name = "product_total") val productTotal: Double = 0.0,
+    @Json(name = "movement_id") val movementId: Long = 0,
+    @Json(name = "applied_at") val appliedAt: String = "",
+    val replayed: Boolean = false,
+)
+
 // ---------------------------------------------------------------------------
 // Notifications, alerts & mobile actions
 // ---------------------------------------------------------------------------
@@ -1058,12 +1171,41 @@ data class RejectMobileActionRequest(
 // Atlas Agent IA
 // ---------------------------------------------------------------------------
 
+internal fun isSupabaseAgentHistoryStorage(storage: String?): Boolean =
+    storage.equals("supabase", ignoreCase = true) || storage.equals("supabase-preview", ignoreCase = true)
+
+@JsonClass(generateAdapter = true)
+data class AgentHistoryCapabilitiesDto(
+    val storage: String? = null,
+    @Json(name = "version_type") val versionType: String? = null,
+    @Json(name = "require_expected_version") val requireExpectedVersion: Boolean? = null,
+    @Json(name = "retention_days") val retentionDays: Int? = null,
+    @Json(name = "image_api") val imageApi: String? = null,
+    @Json(name = "physical_cleanup") val physicalCleanup: String? = null,
+    /** `preview-v1` is currently isolated to the opt-in test environment; production omits it. */
+    @Json(name = "operation_receipts") val operationReceipts: String? = null,
+) {
+    /** Android Agent history supports versioned Supabase storage only; legacy R2 and unknown modes fail closed. */
+    val supportsWorkerHistory: Boolean
+        get() = supportsSupabaseHistory
+
+    /** True for the versioned production or preview Supabase history contract. */
+    val supportsSupabaseHistory: Boolean
+        get() = isSupabaseAgentHistoryStorage(storage) &&
+            versionType.equals("string", ignoreCase = true) && requireExpectedVersion == true
+
+    /** Never use the experimental replay routes unless their exact capability is advertised. */
+    val supportsOperationReceipts: Boolean
+        get() = storage.equals("supabase-preview", ignoreCase = true) && operationReceipts == "preview-v1"
+}
+
 @JsonClass(generateAdapter = true)
 data class AssistStatusDto(
     val configured: Boolean = false,
     val provider: String? = null,
     val model: String? = null,
     val hint: String? = null,
+    @Json(name = "agent_history") val agentHistory: AgentHistoryCapabilitiesDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1128,10 +1270,34 @@ data class AgentThreadSummaryDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class AgentThreadSourceDto(
+    val label: String = "",
+    val href: String = "",
+)
+
+@JsonClass(generateAdapter = true)
 data class AgentThreadMessageDto(
     val role: String = "user",
     val text: String = "",
     val ms: Long? = null,
+    val tools: List<AssistToolTraceDto> = emptyList(),
+    val proposals: List<AssistProposalDto> = emptyList(),
+    val sources: List<AgentThreadSourceDto> = emptyList(),
+    val failed: Boolean? = null,
+    val prompt: String? = null,
+    val variants: List<String> = emptyList(),
+    @Json(name = "variant_index") val variantIndex: Int? = null,
+    @Json(name = "approved_ids") val approvedIds: Set<String> = emptySet(),
+    @Json(name = "attachment_refs") val attachmentRefs: List<String> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class AgentThreadMetaDto(
+    val version: String? = null,
+    @Json(name = "operation_id") val operationId: String? = null,
+    @Json(name = "current_version") val currentVersion: String? = null,
+    val empty: Boolean? = null,
+    val storage: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1139,12 +1305,38 @@ data class AgentThreadDetailDto(
     val title: String? = null,
     val messages: List<AgentThreadMessageDto> = emptyList(),
     @Json(name = "updated_at") val updatedAt: String? = null,
+    val meta: AgentThreadMetaDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AgentThreadWriteAckDto(
+    val id: String = "",
+    val version: String? = null,
+    @Json(name = "current_version") val currentVersion: String? = null,
+    @Json(name = "operation_id") val operationId: String? = null,
+    val replayed: Boolean? = null,
+    val storage: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class AgentPendingOperationDto(
+    @Json(name = "api_base") val apiBase: String,
+    @Json(name = "account_identity") val accountIdentity: String,
+    @Json(name = "operation_id") val operationId: String,
+    @Json(name = "thread_id") val threadId: String,
+    @Json(name = "expected_version") val expectedVersion: String?,
+    val title: String,
+    val messages: List<AgentThreadMessageDto>,
+    @Json(name = "created_at_millis") val createdAtMillis: Long,
+    @Json(name = "resolved_copy_id") val resolvedCopyId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class PutAgentThreadRequest(
     val title: String,
     val messages: List<AgentThreadMessageDto>,
+    @Json(name = "expected_version") val expectedVersion: ExplicitNullableString,
+    @Json(name = "operation_id") val operationId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1152,6 +1344,8 @@ data class AssistToolTraceDto(
     val name: String = "",
     val ok: Boolean = true,
     val error: String? = null,
+    val data: Any? = null,
+    val proposal: AssistProposalDto? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -1215,6 +1409,8 @@ data class ClientDto(
     val phone: String? = null,
     val email: String? = null,
     val ice: String? = null,
+    val address: String? = null,
+    @Json(name = "credit_limit") val creditLimit: Double? = null,
     @Json(name = "balance_due") val balanceDue: Double = 0.0,
 )
 
@@ -1268,7 +1464,7 @@ data class QuickSaleRequest(
 data class CreatedInvoiceDto(
     val id: Long = 0,
     val number: String? = null,
-    val total: Double = 0.0,
+    val total: Double? = null,
     val status: String? = null,
     @Json(name = "client_name") val clientName: String? = null,
 )

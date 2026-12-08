@@ -1,28 +1,14 @@
 package ma.etherealmber.atlascommerce.ui.i18n
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import ma.etherealmber.atlascommerce.ui.icons.AtlasIcons as Icons
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ma.etherealmber.atlascommerce.core.AppDetails
-import ma.etherealmber.atlascommerce.core.format.AtlasFormat
 import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.Roles
+import ma.etherealmber.atlascommerce.core.format.AtlasFormat
 
 val LocalAtlasLanguage = staticCompositionLocalOf { AppLanguage.FRENCH }
 val LocalSetAtlasLanguage = staticCompositionLocalOf<(AppLanguage) -> Unit> { {} }
@@ -808,6 +794,8 @@ private val commonTranslations = mapOf(
     "Isolation multi-comptes, sessions, chiffrement" to ("Account isolation, sessions, encryption" to "عزل الحسابات والجلسات والتشفير"),
     "Seuil dépassé" to ("Threshold exceeded" to "تم تجاوز الحد"),
     "Atlas Agent peut se tromper. Votre message sera transmis au serveur Atlas et au fournisseur IA configuré. N'envoyez pas de mots de passe ni de données personnelles inutiles." to ("Atlas Agent can make mistakes. Your message will be sent to the Atlas server and configured AI provider. Do not include passwords or unnecessary personal data." to "قد يخطئ مساعد Atlas. ستُرسل رسالتك إلى خادم Atlas ومزوّد الذكاء الاصطناعي المُعدّ. لا ترسل كلمات مرور أو بيانات شخصية غير ضرورية."),
+    "L’historique Atlas Agent est temporairement indisponible (503). La conversation locale est conservée." to ("Atlas Agent history is temporarily unavailable (503). Your local conversation is preserved." to "سجل Atlas Agent غير متاح مؤقتاً (503). تم الاحتفاظ بالمحادثة المحلية."),
+    "L’historique Atlas Agent est temporairement indisponible (503). Les conversations locales sont conservées; réessayez." to ("Atlas Agent history is temporarily unavailable (503). Local conversations are preserved; try again." to "سجل Atlas Agent غير متاح مؤقتاً (503). تم الاحتفاظ بالمحادثات المحلية؛ أعد المحاولة."),
     "Accès à Atlas Agent suspendu pour ce compte. Contactez un administrateur." to ("Atlas Agent access is suspended for this account. Contact an administrator." to "تم تعليق وصول Atlas Agent لهذا الحساب. تواصل مع المسؤول."),
     "Quota quotidien atteint — réinitialisation à minuit UTC. Veuillez patienter." to ("Daily quota reached — resets at midnight UTC. Please wait." to "تم بلوغ الحد اليومي — يُعاد ضبطه عند منتصف الليل UTC. يرجى الانتظار."),
     "Quota hebdomadaire atteint — réinitialisation lundi à 00:00 UTC. Veuillez patienter." to ("Weekly quota reached — resets Monday at 00:00 UTC. Please wait." to "تم بلوغ الحد الأسبوعي — يُعاد ضبطه يوم الاثنين عند 00:00 UTC. يرجى الانتظار."),
@@ -1066,53 +1054,5 @@ fun AtlasLanguageSelector(
     modifier: Modifier = Modifier,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    val language = LocalAtlasLanguage.current
-    val setLanguage = LocalSetAtlasLanguage.current
-    val followsSystem = LocalAtlasUsesSystemLanguage.current
-    val useSystemLanguage = LocalUseSystemAtlasLanguage.current
-    var expanded by remember { mutableStateOf(false) }
-
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { expanded = true }) {
-            Icon(
-                imageVector = Icons.Outlined.Language,
-                contentDescription = atlasText("Langue", "Language", "اللغة"),
-                tint = contentColor,
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(language.tag.uppercase(), color = contentColor)
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        atlasText(
-                            "Suivre la langue du téléphone",
-                            "Follow phone language (${AppLanguage.fromSystemLocale().nativeLabel})",
-                            "اتباع لغة الهاتف (${AppLanguage.fromSystemLocale().nativeLabel})",
-                        ),
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    useSystemLanguage()
-                },
-                leadingIcon = if (followsSystem) {
-                    { Text("✓", color = MaterialTheme.colorScheme.primary) }
-                } else null,
-            )
-            AppLanguage.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.nativeLabel) },
-                    onClick = {
-                        expanded = false
-                        setLanguage(option)
-                    },
-                    leadingIcon = if (option == language) {
-                        { Text("✓", color = MaterialTheme.colorScheme.primary) }
-                    } else null,
-                )
-            }
-        }
-    }
+    AtlasLanguageToolbarPill(modifier = modifier, contentColor = contentColor)
 }

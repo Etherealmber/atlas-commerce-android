@@ -18,6 +18,18 @@ internal fun parseRetryAfterSeconds(headerValue: String?, payloadSeconds: Long?)
     return fromHeader ?: payloadSeconds?.takeIf { it in 1L..86_400L }
 }
 
+internal fun demoErrorMessage(code: String, error: String?): String? {
+    if (!code.startsWith("DEMO_")) return null
+    return error?.takeIf(String::isNotBlank) ?: demoErrorFallback(code)
+}
+
+internal fun demoErrorFallback(code: String): String = when (code) {
+    "DEMO_QUOTA" -> "Trop d’essais de démo depuis ce réseau aujourd’hui. Réessayez demain."
+    "DEMO_EXPIRED" -> "Vos 20 minutes de démo sont terminées : la base fictive a été réinitialisée. Nouvel essai possible dans 24 h."
+    "DEMO_DISABLED" -> "Indisponible en mode démo : les sauvegardes et restaurations ne concernent que votre vraie base."
+    else -> "Le mode démo est momentanément indisponible. Réessayez plus tard."
+}
+
 /**
  * Runs a network call and converts every outcome into an [ApiResult].
  *
@@ -30,16 +42,24 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
 
     private val errorAdapter by lazy { moshi.adapter(ApiErrorPayload::class.java) }
 
-    suspend fun <T> envelope(block: suspend () -> ApiEnvelope<T>): ApiResult<T> {
+    suspend fun <T> envelope(block: suspend () -> ApiEnvelope<T>): ApiResult<T> =
+        when (val result = envelopeRaw(block)) {
+            is ApiResult.Failure -> result
+            is ApiResult.Success -> result.data.data?.let { ApiResult.Success(it) }
+                ?: ApiResult.Failure(CODE_SERVER, "Réponse inattendue du serveur.")
+        }
+
+    /** Keeps top-level response metadata (for example opaque Agent thread versions). */
+    suspend fun <T> envelopeRaw(block: suspend () -> ApiEnvelope<T>): ApiResult<ApiEnvelope<T>> {
         return try {
             val envelope = block()
-            val data = envelope.data
-            if (envelope.success && data != null) {
-                ApiResult.Success(data)
+            if (envelope.success && envelope.data != null) {
+                ApiResult.Success(envelope)
             } else {
+                val code = envelope.code ?: CODE_SERVER
                 ApiResult.Failure(
-                    code = envelope.code ?: CODE_SERVER,
-                    message = envelope.error ?: envelope.message ?: "Réponse inattendue du serveur.",
+                    code = code,
+                    message = failureMessage(code, envelope.error, envelope.message, "Réponse inattendue du serveur."),
                 )
             }
         } catch (c: CancellationException) {
@@ -55,9 +75,10 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
             if (response.success) {
                 ApiResult.Success(response)
             } else {
+                val code = response.code ?: CODE_SERVER
                 ApiResult.Failure(
-                    code = response.code ?: CODE_SERVER,
-                    message = response.error ?: "Action refusée par le serveur.",
+                    code = code,
+                    message = failureMessage(code, response.error, null, "Action refusée par le serveur."),
                 )
             }
         } catch (c: CancellationException) {
@@ -74,9 +95,10 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
             if (envelope.success) {
                 ApiResult.Success(envelope)
             } else {
+                val code = envelope.code ?: CODE_SERVER
                 ApiResult.Failure(
-                    code = envelope.code ?: CODE_SERVER,
-                    message = envelope.error ?: envelope.message ?: "Action refusée par le serveur.",
+                    code = code,
+                    message = failureMessage(code, envelope.error, envelope.message, "Action refusée par le serveur."),
                 )
             }
         } catch (c: CancellationException) {
@@ -148,10 +170,15 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
             headerValue = response?.headers()?.get("Retry-After"),
             payloadSeconds = payload?.retryAfterSeconds,
         )
-        val message = if (status in 500..599) {
-            "Une erreur du service est survenue. Réessayez plus tard."
-        } else {
-            (payload?.error ?: payload?.message ?: defaultMessage(status)).take(240)
+        val message = when {
+            status in 500..599 -> defaultMessage(status)
+            payload?.code?.startsWith("DEMO_") == true -> failureMessage(
+                payload.code.orEmpty(),
+                payload.error,
+                payload.message,
+                defaultMessage(status),
+            )
+            else -> (payload?.error ?: payload?.message ?: defaultMessage(status)).take(240)
         }
         return ApiResult.Failure(
             code = payload?.code ?: "HTTP_$status",
@@ -160,6 +187,9 @@ class ApiRunner @Inject constructor(private val moshi: Moshi) {
             retryAfterSeconds = retryAfterSeconds,
         )
     }
+
+    private fun failureMessage(code: String, error: String?, message: String?, defaultMessage: String): String =
+        demoErrorMessage(code, error) ?: error ?: message ?: defaultMessage
 
     private fun notAtlas(): ApiResult.Failure = ApiResult.Failure(
         CODE_NOT_ATLAS,

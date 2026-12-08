@@ -1,9 +1,13 @@
 package ma.etherealmber.atlascommerce.data.repo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import ma.etherealmber.atlascommerce.core.AppLanguage
 import ma.etherealmber.atlascommerce.core.net.ApiResult
 import ma.etherealmber.atlascommerce.data.model.AssistChatResponseDto
+import ma.etherealmber.atlascommerce.data.model.AssistToolTraceDto
+import com.squareup.moshi.Moshi
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
@@ -45,6 +49,17 @@ class AssistSseFrameParserTest {
     }
 
     @Test
+    fun `worker tool SSE payload retains data and proposal fields`() {
+        val json = """{"name":"inventory.read","ok":true,"data":{"stock":9},"proposal":{"proposal_id":"p-1","delta":2}}"""
+        val trace = Moshi.Builder().build().adapter(AssistToolTraceDto::class.java).fromJson(json)!!
+
+        assertEquals("inventory.read", trace.name)
+        assertEquals(9.0, (trace.data as Map<*, *>)["stock"] as Double, 0.0)
+        assertEquals("p-1", trace.proposal?.proposalId)
+        assertEquals(2.0, trace.proposal?.delta ?: 0.0, 0.0)
+    }
+
+    @Test
     fun `stream errors and missing done are failures rather than completed replies`() {
         val final = AssistChatResponseDto(reply = "authoritative")
         assertEquals(ApiResult.Success(final), finishAssistSse(final, null))
@@ -52,10 +67,64 @@ class AssistSseFrameParserTest {
             "QUOTA",
             (finishAssistSse(final, ApiResult.Failure("QUOTA", "Quota reached")) as ApiResult.Failure).code,
         )
+        val incomplete = finishAssistSse(null, null, AppLanguage.ENGLISH) as ApiResult.Failure
+        assertEquals("STREAM_INCOMPLETE", incomplete.code)
         assertEquals(
-            "STREAM_INCOMPLETE",
-            (finishAssistSse(null, null) as ApiResult.Failure).code,
+            "The Atlas Agent reply was not confirmed. Tools may already have run.",
+            incomplete.message,
         )
+
+        val moshi = Moshi.Builder().build()
+        val validDone = parseAssistDoneFrame("{\"reply\":\"authoritative\"}", moshi, AppLanguage.ENGLISH)
+        assertEquals(ApiResult.Success(AssistChatResponseDto(reply = "authoritative")), validDone)
+        listOf("{}", "{\"reply\":\"\"}", "{\"reply\":\"  \\t\\n\"}").forEach { payload ->
+            val malformedDone = parseAssistDoneFrame(payload, moshi, AppLanguage.ENGLISH) as ApiResult.Failure
+            assertEquals("INVALID_DONE", malformedDone.code)
+            assertEquals("The Atlas Agent reply was not confirmed. Tools may already have run.", malformedDone.message)
+        }
+        assertEquals(
+            "INVALID_DONE",
+            (finishAssistSse(AssistChatResponseDto(), null, AppLanguage.ENGLISH) as ApiResult.Failure).code,
+        )
+    }
+
+    @Test
+    fun `tokens followed by an error frame remain a failure and discard raw error text`() {
+        val frames = mutableListOf<AssistSseFrame>()
+        val parser = AssistSseFrameParser { frames.add(it); Unit }
+        listOf(
+            "event: token",
+            "data: {\"t\":\"partial\"}",
+            "",
+            "event: error",
+            "data: {\"code\":\"STREAM_ERROR\",\"error\":\"SYNTHETIC_PROVIDER_RESPONSE\"}",
+            "",
+        ).forEach(parser::accept)
+        parser.finish()
+
+        var streamed = ""
+        var completed: AssistChatResponseDto? = null
+        var failure: ApiResult.Failure? = null
+        frames.forEach { frame ->
+            when (frame.event) {
+                "token" -> streamed += frame.data.substringAfter("\"t\":\"").substringBefore('"')
+                "done" -> completed = Moshi.Builder().build().adapter(AssistChatResponseDto::class.java).fromJson(frame.data)
+                "error" -> {
+                    val code = Regex("\"code\":\"([^\"]+)\"")
+                        .find(frame.data)?.groupValues?.getOrNull(1)
+                    failure = ApiResult.Failure(
+                        safeAssistStreamCode(code),
+                        assistStreamFailureMessage(AppLanguage.ENGLISH, code),
+                    )
+                }
+            }
+        }
+
+        val result = finishAssistSse(completed, failure)
+        assertEquals("partial", streamed)
+        assertTrue(result is ApiResult.Failure)
+        assertEquals("STREAM_ERROR", (result as ApiResult.Failure).code)
+        assertFalse((result as ApiResult.Failure).message.contains("SYNTHETIC_PROVIDER_RESPONSE"))
     }
 
     @Test
