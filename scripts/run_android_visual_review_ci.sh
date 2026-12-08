@@ -104,6 +104,7 @@ adb start-server >/dev/null
 "$ANDROID_HOME/emulator/emulator" \
     -port 5554 \
     -avd "$AVD_NAME" \
+    -accel on \
     -no-window \
     -gpu swiftshader_indirect \
     -no-snapshot \

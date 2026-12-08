@@ -53,6 +53,16 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell
           df -h / "$ANDROID_HOME"
 
+      - name: Grant emulator access to KVM
+        shell: bash
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo '::error title=KVM unavailable::This runner has no /dev/kvm device for x86_64 emulator acceleration.'
+            exit 1
+          fi
+          sudo chmod a+rw /dev/kvm
+          ls -l /dev/kvm
+
       - name: Capture all primary pages and Balance sections
         timeout-minutes: 50
         shell: bash
