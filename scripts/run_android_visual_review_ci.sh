@@ -292,7 +292,6 @@ progress "Android emulator reached sys.boot_completed"
 
 run_device_setup "Dismissing the emulator keyguard" input keyevent 82 || exit $?
 run_device_setup "Disabling window animations" settings put global window_animation_scale 0.0 || exit $?
-run_device_setup "Disabling transition animations" settings put global transition_animation_scale 0.0 || exit $?
 
 progress "Starting APK build and Android UI capture"
 trap - ERR
