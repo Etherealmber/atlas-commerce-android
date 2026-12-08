@@ -403,13 +403,13 @@ class VisualReviewCaptureTest {
         val accessibilityScrollResult = scrollable?.let { node ->
             runCatching { node.scroll(direction, 0.55f) }.getOrNull()
         }
-        val moved = when {
-            accessibilityScrollResult != null -> accessibilityScrollResult
-            else -> {
-                val startY = if (direction == Direction.DOWN) device.displayHeight * 4 / 5 else device.displayHeight / 3
-                val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 4 / 5
-                device.swipe(device.displayWidth / 2, startY, device.displayWidth / 2, endY, 40)
-            }
+        val accessibilityScrollSucceeded = accessibilityScrollResult == true
+        val moved = if (accessibilityScrollSucceeded) {
+            true
+        } else {
+            val startY = if (direction == Direction.DOWN) device.displayHeight * 4 / 5 else device.displayHeight / 3
+            val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 4 / 5
+            device.swipe(device.displayWidth / 2, startY, device.displayWidth / 2, endY, 40)
         }
         device.waitForIdle()
         SystemClock.sleep(200L)
