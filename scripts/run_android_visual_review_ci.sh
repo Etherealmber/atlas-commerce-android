@@ -119,10 +119,11 @@ run_device_setup() {
     local description="$1" status
     shift
     progress "$description"
-    set +e
-    timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell "$@" >> "$ADB_SETUP_LOG" 2>&1
-    status=$?
-    set -e
+    if timeout --kill-after=10s 30s adb -s "$AVD_SERIAL" shell "$@" >> "$ADB_SETUP_LOG" 2>&1; then
+        status=0
+    else
+        status=$?
+    fi
     if (( status != 0 )); then
         echo "::error title=Android emulator setup failed::$description failed with status $status."
         report_log_diagnostics "ADB setup diagnostic" "$ADB_SETUP_LOG"
@@ -177,10 +178,12 @@ trap 'handle_unexpected_failure "$?"' ERR
 cd "$ROOT"
 AVD_PACKAGE="system-images;android-${API_LEVEL};google_apis;x86_64"
 progress "Accepting Android SDK licenses"
+trap - ERR
 set +e
 yes | timeout --kill-after=30s 180s sdkmanager --licenses >"$SDK_LICENSE_LOG" 2>&1
 LICENSE_PIPE_STATUS=("${PIPESTATUS[@]}")
 set -e
+trap 'handle_unexpected_failure "$?"' ERR
 LICENSE_STATUS="${LICENSE_PIPE_STATUS[1]}"
 if (( LICENSE_STATUS != 0 )); then
     echo "::error title=Android SDK license setup failed::sdkmanager --licenses exited with status $LICENSE_STATUS."
@@ -189,6 +192,7 @@ if (( LICENSE_STATUS != 0 )); then
 fi
 
 progress "Installing Android platform, emulator, and API ${API_LEVEL} image (10-minute limit)"
+trap - ERR
 set +e
 timeout --kill-after=30s 600s sdkmanager --install \
     "platform-tools" \
@@ -198,6 +202,7 @@ timeout --kill-after=30s 600s sdkmanager --install \
     "$AVD_PACKAGE" 2>&1 | tee "$SDKMANAGER_LOG"
 SDK_PIPE_STATUS=("${PIPESTATUS[@]}")
 set -e
+trap 'handle_unexpected_failure "$?"' ERR
 SDK_STATUS="${SDK_PIPE_STATUS[0]}"
 if (( SDK_STATUS == 0 && SDK_PIPE_STATUS[1] != 0 )); then
     SDK_STATUS="${SDK_PIPE_STATUS[1]}"
@@ -210,6 +215,7 @@ fi
 progress "Android SDK packages installed"
 
 progress "Creating Pixel 2 API ${API_LEVEL} emulator profile (2-minute limit)"
+trap - ERR
 set +e
 printf 'no\n' | timeout --kill-after=15s 120s avdmanager create avd \
     --force \
@@ -218,6 +224,7 @@ printf 'no\n' | timeout --kill-after=15s 120s avdmanager create avd \
     --device pixel_2 2>&1 | tee "$AVDMANAGER_LOG"
 AVD_PIPE_STATUS=("${PIPESTATUS[@]}")
 set -e
+trap 'handle_unexpected_failure "$?"' ERR
 AVD_STATUS="${AVD_PIPE_STATUS[1]}"
 if (( AVD_STATUS == 0 && AVD_PIPE_STATUS[2] != 0 )); then
     AVD_STATUS="${AVD_PIPE_STATUS[2]}"
@@ -289,10 +296,12 @@ run_device_setup "Disabling transition animations" settings put global transitio
 run_device_setup "Disabling animator duration scale" settings put global animator_duration_scale 0.0 || exit $?
 
 progress "Starting APK build and Android UI capture"
+trap - ERR
 set +e
 bash scripts/run_android_visual_review.sh 2>&1 | tee "$CAPTURE_LOG"
 PIPE_STATUS=("${PIPESTATUS[@]}")
 set -e
+trap 'handle_unexpected_failure "$?"' ERR
 CAPTURE_STATUS="${PIPE_STATUS[0]}"
 TEE_STATUS="${PIPE_STATUS[1]}"
 if (( CAPTURE_STATUS == 0 && TEE_STATUS != 0 )); then
