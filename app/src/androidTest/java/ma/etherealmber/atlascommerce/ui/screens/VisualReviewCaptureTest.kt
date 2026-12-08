@@ -116,10 +116,12 @@ class VisualReviewCaptureTest {
             scrollUntilTextVisible(device, "Recent transactions", "Transactions récentes", "الحركات الأخيرة")
             waitForAnyText("Recent transactions", "Transactions récentes", "الحركات الأخيرة")
             capture(device, outputDir, captured, "balance-movements", "Balance · transactions", "Balance")
+            scrollToBalanceTop(device)
             clickText(device, "Accounts", "Comptes", "الحسابات")
             scrollUntilTextVisible(device, "Receivables", "À recevoir", "مستحقات القبض")
             waitForAnyText("Receivables", "À recevoir", "مستحقات القبض")
             capture(device, outputDir, captured, "balance-accounts", "Balance · accounts", "Balance")
+            scrollToBalanceTop(device)
             clickText(device, "Reports", "Rapports", "التقارير")
             scrollUntilTextVisible(device, "Financial reports", "Rapports financiers", "التقارير المالية")
             waitForAnyText("Financial reports", "Rapports financiers", "التقارير المالية")
@@ -172,10 +174,12 @@ class VisualReviewCaptureTest {
             scrollUntilTextVisible(device, "الحركات الأخيرة")
             waitForAnyText("الحركات الأخيرة")
             capture(device, outputDir, captured, "balance-arabic-movements", "Balance · transactions (Arabic)", "Balance · Arabic")
+            scrollToBalanceTop(device)
             clickText(device, "الحسابات")
             scrollUntilTextVisible(device, "مستحقات القبض")
             waitForAnyText("مستحقات القبض")
             capture(device, outputDir, captured, "balance-arabic-accounts", "Balance · accounts (Arabic)", "Balance · Arabic")
+            scrollToBalanceTop(device)
             clickText(device, "التقارير")
             scrollUntilTextVisible(device, "التقارير المالية")
             waitForAnyText("التقارير المالية")
@@ -344,6 +348,21 @@ class VisualReviewCaptureTest {
         val visibleText = visibleTextSummary(device)
         markProgress("Timed out waiting for screen text: $labelSummary. Current screen text: $visibleText")
         fail("Timed out waiting for screen text: $labelSummary. Current screen text: $visibleText")
+    }
+
+    private fun scrollToBalanceTop(device: UiDevice) {
+        markProgress("Scrolling Balance content to the top")
+        repeat(8) {
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight / 3,
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                6,
+            )
+            device.waitForIdle()
+            SystemClock.sleep(250L)
+        }
     }
 
     private fun scrollUntilTextVisible(device: UiDevice, vararg labels: String) {
