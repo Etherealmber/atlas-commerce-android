@@ -24,6 +24,32 @@ adb shell pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS >/dev/null 2>
 
 TEST_PACKAGE="${APP_ID}.test"
 TEST_LOG="$OUTPUT_DIR/instrumentation.log"
+report_instrumentation_diagnostics() {
+  [[ -s "$TEST_LOG" ]] || return 0
+
+  local diagnostics line escaped
+  diagnostics="$(grep -Ei 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=|Exception|Assertion|Error|failed|Timed out|Could not|Unable to' "$TEST_LOG" | tail -n 20 || true)"
+  if [[ -z "$diagnostics" ]]; then
+    diagnostics="$(tail -n 20 "$TEST_LOG")"
+  fi
+
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    escaped="${line//%/%25}"
+    escaped="${escaped//$'\r'/%0D}"
+    printf '::error title=Visual review instrumentation::%s\n' "$escaped"
+  done <<< "$diagnostics"
+
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    {
+      echo '### Instrumentation log (tail)'
+      echo
+      echo '```text'
+      tail -n 120 "$TEST_LOG"
+      echo '```'
+    } >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
 set +e
 adb shell am instrument -w -r \
   -e server_url "$SERVER_URL" \
@@ -35,6 +61,9 @@ cat "$TEST_LOG"
 
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=Process crashed' "$TEST_LOG"; then
   TEST_STATUS=1
+fi
+if (( TEST_STATUS != 0 )); then
+  report_instrumentation_diagnostics
 fi
 
 # Screens are written inside the debuggable app's private files directory. run-as keeps this
