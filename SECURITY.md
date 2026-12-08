@@ -1,6 +1,6 @@
 # Security Policy — Atlas Commerce (Android)
 
-© 2026 Etherealmber — MIT OR Apache-2.0 — current app baseline: **1.8.9** (versionCode 189); use the [Releases page](https://github.com/Etherealmber/atlas-commerce-android/releases) for the latest published build.
+© 2026 Etherealmber — MIT OR Apache-2.0 — current app baseline: **1.9.0** (versionCode 190); use the [Releases page](https://github.com/Etherealmber/atlas-commerce-android/releases) for the latest published build.
 
 This document covers the **Android client** in this repository. The server (Cloudflare Worker,
 D1, R2) has its own policy in
@@ -13,7 +13,7 @@ current builds; security and troubleshooting steps below describe Android 11+ be
 
 | Android app version | Supported |
 | --- | --- |
-| Latest stable minor line `1.8.x` (line starts at `1.8.0`) | :white_check_mark: |
+| Latest stable minor line `1.9.x` (line starts at `1.9.0`) | :white_check_mark: |
 | Older stable minor lines | :x: |
 | Prerelease and unreleased builds | :x: |
 
