@@ -82,6 +82,8 @@ class VisualReviewCaptureTest {
             capture(device, outputDir, captured, "sign-in", "Sign in", "Account setup")
             clickText(device, "Sign in", "Se connecter", "تسجيل الدخول", scrollIfNeeded = true)
             waitForAnyText("Home", "Accueil", "الرئيسية")
+            clickDemoStartIfPresent(device)
+            waitForAnyText("Home", "Accueil", "الرئيسية")
 
             // Main destinations available to an owner/admin demo account.
             clickDock(device, "Home", "Accueil", "الرئيسية")
@@ -191,6 +193,41 @@ class VisualReviewCaptureTest {
 
     private fun clickDock(device: UiDevice, vararg labels: String) {
         clickText(device, *labels, bottomMost = true, scrollIfNeeded = false)
+    }
+
+    private fun clickDemoStartIfPresent(device: UiDevice) {
+        val startLabels = listOf(
+            "Start demo",
+            "Commencer la démo",
+            "ابدأ العرض التجريبي",
+            "Continue demo",
+            "Continuer la démo",
+            "متابعة العرض التجريبي",
+        )
+        val introMarkers = listOf("DEMO MODE", "MODE DÉMO", "الوضع التجريبي")
+        repeat(6) {
+            val startButton = startLabels
+                .flatMap { label -> device.findObjects(By.text(label)) }
+                .firstOrNull { isOnScreen(it.visibleBounds, device) }
+            if (startButton != null) {
+                startButton.click()
+                device.waitForIdle()
+                return
+            }
+            val introIsVisible = introMarkers.any { marker ->
+                device.findObjects(By.text(marker)).any { isOnScreen(it.visibleBounds, device) }
+            }
+            if (!introIsVisible) return
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 3 / 4,
+                device.displayWidth / 2,
+                device.displayHeight / 3,
+                6,
+            )
+            device.waitForIdle()
+        }
+        fail("The demo introduction was visible but its start or continue button could not be tapped.")
     }
 
     private fun clickText(

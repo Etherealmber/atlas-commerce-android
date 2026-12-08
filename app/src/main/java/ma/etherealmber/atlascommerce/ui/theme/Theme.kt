@@ -18,6 +18,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -389,6 +390,7 @@ private val monaSansFontFamily = FontFamily(
     Font(R.font.mona_sans_bold, weight = FontWeight.Bold),
 )
 
+@OptIn(ExperimentalTextApi::class)
 private val notoSansArabicFontFamily = FontFamily(
     Font(R.font.noto_sans_arabic_variable, weight = FontWeight.Thin, variationSettings = FontVariation.Settings(FontVariation.weight(100))),
     Font(R.font.noto_sans_arabic_variable, weight = FontWeight.ExtraLight, variationSettings = FontVariation.Settings(FontVariation.weight(200))),
