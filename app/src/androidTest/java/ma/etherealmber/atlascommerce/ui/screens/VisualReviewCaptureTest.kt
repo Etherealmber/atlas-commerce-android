@@ -87,9 +87,15 @@ class VisualReviewCaptureTest {
             clickText(device, "Fill", "Remplir", "املأ", scrollIfNeeded = true)
             waitForAnyText("Sign in", "Se connecter", "تسجيل الدخول")
             capture(device, outputDir, captured, "sign-in", "Sign in", "Account setup")
-            clickText(device, "Sign in", "Se connecter", "تسجيل الدخول", scrollIfNeeded = true)
-            clickDemoStartIfPresent(device)
-            waitForAnyText("Home", "Accueil", "الرئيسية")
+            clickText(
+                device,
+                "Sign in",
+                "Se connecter",
+                "تسجيل الدخول",
+                bottomMost = true,
+                scrollIfNeeded = true,
+            )
+            waitForDemoHome(device, outputDir)
 
             // Main destinations available to an owner/admin demo account.
             clickDock(device, "Home", "Accueil", "الرئيسية")
@@ -206,8 +212,8 @@ class VisualReviewCaptureTest {
         clickText(device, *labels, bottomMost = true, scrollIfNeeded = false)
     }
 
-    private fun clickDemoStartIfPresent(device: UiDevice) {
-        markProgress("Checking whether demo introduction is shown")
+    private fun waitForDemoHome(device: UiDevice, outputDir: File) {
+        val homeLabels = listOf("Home", "Accueil", "الرئيسية")
         val startLabels = listOf(
             "Start demo",
             "Commencer la démo",
@@ -216,35 +222,57 @@ class VisualReviewCaptureTest {
             "Continuer la démo",
             "متابعة العرض التجريبي",
         )
-        val introMarkers = listOf("DEMO MODE", "MODE DÉMO", "الوضع التجريبي")
-        repeat(6) {
+        val signInFailureLabels = listOf("Sign-in failed", "Connexion refusée", "فشل تسجيل الدخول")
+        val deadline = SystemClock.uptimeMillis() + pageWaitMs
+        var demoIntroTapped = false
+        markProgress("Waiting for Home or the demo introduction after sign-in")
+
+        while (SystemClock.uptimeMillis() < deadline) {
             val startButton = startLabels
                 .flatMap { label -> device.findObjects(By.text(label)) }
                 .firstOrNull { isOnScreen(it.visibleBounds, device) }
-            if (startButton != null) {
+            if (startButton != null && !demoIntroTapped) {
+                markProgress("Demo introduction is visible; starting or continuing the demo")
                 startButton.click()
+                demoIntroTapped = true
                 device.waitForIdle()
-                markProgress("Started or continued the demo introduction")
-                return
+                SystemClock.sleep(300L)
+                markProgress("Tapped the demo start or continue button")
+                continue
             }
-            val introIsVisible = introMarkers.any { marker ->
-                device.findObjects(By.text(marker)).any { isOnScreen(it.visibleBounds, device) }
+
+            if (startButton == null && homeLabels.any { label ->
+                    device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
+                }
+            ) {
+                device.waitForIdle()
+                SystemClock.sleep(500L)
+                val introAppeared = startLabels.any { label ->
+                    device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
+                }
+                if (!introAppeared) {
+                    markProgress("Home is visible after sign-in")
+                    return
+                }
             }
-            if (!introIsVisible) {
-                markProgress("No demo introduction is currently visible")
-                return
+
+            if (signInFailureLabels.any { label ->
+                    device.findObjects(By.text(label)).any { isOnScreen(it.visibleBounds, device) }
+                }
+            ) {
+                val visibleText = visibleTextSummary(device)
+                saveFailureScreenshot(device, outputDir)
+                markProgress("Sign-in failed; current screen text: $visibleText")
+                fail("Demo sign-in failed. Current screen text: $visibleText")
             }
-            device.swipe(
-                device.displayWidth / 2,
-                device.displayHeight * 3 / 4,
-                device.displayWidth / 2,
-                device.displayHeight / 3,
-                6,
-            )
-            device.waitForIdle()
+
+            SystemClock.sleep(250L)
         }
-        markProgress("Demo introduction was visible but its start button could not be tapped")
-        fail("The demo introduction was visible but its start or continue button could not be tapped.")
+
+        val visibleText = visibleTextSummary(device)
+        saveFailureScreenshot(device, outputDir)
+        markProgress("Timed out waiting for Home after sign-in. Current screen text: $visibleText")
+        fail("Timed out waiting for Home after sign-in. Current screen text: $visibleText")
     }
 
     private fun clickText(
@@ -295,8 +323,34 @@ class VisualReviewCaptureTest {
             }
             SystemClock.sleep(250L)
         }
-        markProgress("Timed out waiting for screen text: $labelSummary")
-        fail("Timed out waiting for screen text: $labelSummary")
+        val visibleText = visibleTextSummary(device)
+        markProgress("Timed out waiting for screen text: $labelSummary. Current screen text: $visibleText")
+        fail("Timed out waiting for screen text: $labelSummary. Current screen text: $visibleText")
+    }
+
+    private fun visibleTextSummary(device: UiDevice): String =
+        device.findObjects(By.textMatches("(?s).+"))
+            .asSequence()
+            .filter { node ->
+                runCatching {
+                    node.className != "android.widget.EditText" && isOnScreen(node.visibleBounds, device)
+                }.getOrDefault(false)
+            }
+            .mapNotNull { node ->
+                runCatching { node.text?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
+            }
+            .distinct()
+            .take(24)
+            .joinToString(" | ") { it.take(120) }
+            .ifEmpty { "<none>" }
+
+    private fun saveFailureScreenshot(device: UiDevice, outputDir: File) {
+        runCatching {
+            val output = File(outputDir, "visual-review-failure.png")
+            if (device.takeScreenshot(output) && output.length() > 0L) {
+                markProgress("Saved visual-review-failure.png")
+            }
+        }
     }
 
     private var deviceForWait: UiDevice? = null
