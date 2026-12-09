@@ -497,6 +497,36 @@ class VisualReviewCaptureTest {
     private fun visibleBoundsOnScreen(node: UiObject2, device: UiDevice): Rect? =
         runCatching { node.visibleBounds.takeIf { isOnScreen(it, device) } }.getOrNull()
 
+    private fun isHomeTabVisible(device: UiDevice, homeLabels: List<String>, homeContentLabels: List<String>): Boolean {
+        val homeHeaderVisible = homeLabels.any { label ->
+            findObjectsSafely(device, By.text(label)).any { node ->
+                visibleBoundsOnScreen(node, device)?.let { bounds -> bounds.top < device.displayHeight / 2 } == true
+            }
+        }
+        val homeContentVisible = homeContentLabels.any { label -> hasVisibleText(device, label) }
+        val dashboardErrorVisible = hasVisibleText(device, "Dashboard unavailable") ||
+            hasVisibleText(device, "Tableau de bord indisponible") ||
+            hasVisibleText(device, "لوحة المعلومات غير متاحة")
+        return homeHeaderVisible && (homeContentVisible || dashboardErrorVisible)
+    }
+
+    private fun waitForHomeTab(device: UiDevice, homeLabels: List<String>, homeContentLabels: List<String>) {
+        val deadline = SystemClock.uptimeMillis() + pageWaitMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (isHomeTabVisible(device, homeLabels, homeContentLabels)) {
+                device.waitForIdle()
+                SystemClock.sleep(300L)
+                if (isHomeTabVisible(device, homeLabels, homeContentLabels)) {
+                    markProgress("Home tab header and dashboard content are stable")
+                    return
+                }
+            }
+            SystemClock.sleep(250L)
+        }
+        val visibleText = visibleTextSummary(device)
+        fail("Timed out waiting for the Home tab to become active. Current screen text: $visibleText")
+    }
+
     private fun returnToHome(device: UiDevice) {
         val homeDockLabels = listOf("Home", "Accueil", "الرئيسية")
         val homePageLabels = listOf(
@@ -518,7 +548,7 @@ class VisualReviewCaptureTest {
                 .flatMap { label -> findObjectsSafely(device, By.text(label)) }
                 .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
                 .maxByOrNull { it.second.bottom }
-            val homePageVisible = homePageLabels.any { label -> hasVisibleText(device, label) }
+            val homePageVisible = isHomeTabVisible(device, homeDockLabels, homePageLabels)
 
             if (homePageVisible) {
                 if (homeDock != null) {
@@ -546,7 +576,7 @@ class VisualReviewCaptureTest {
             if (homeDock != null) {
                 markProgress("Selecting Home from the visible bottom navigation")
                 clickDock(device, *homeDockLabels.toTypedArray())
-                waitForAnyText(*homePageLabels.toTypedArray())
+                waitForHomeTab(device, homeDockLabels, homePageLabels)
                 markProgress("Returned to Home through the bottom navigation")
                 return
             }
