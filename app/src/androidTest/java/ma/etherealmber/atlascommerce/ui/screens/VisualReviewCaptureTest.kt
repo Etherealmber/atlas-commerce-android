@@ -175,7 +175,11 @@ class VisualReviewCaptureTest {
 
             // Include Arabic RTL versions of every Balance section to review the bundled Arabic
             // typeface, amount alignment, and navigation labels alongside the Latin screenshots.
+            // Changing the saved language while the app is running intentionally asks for a
+            // restart; accept that prompt so the capture uses the same public language flow.
             runBlocking { preferences.setAppLanguage(AppLanguage.ARABIC) }
+            waitForAnyText("Restart required", "Redémarrage nécessaire", "يلزم إعادة التشغيل")
+            clickText(device, "Restart now", "Redémarrer maintenant", "أعد التشغيل الآن")
             waitForAnyText("الرئيسية")
             clickDock(device, "الرصيد")
             waitForAnyText("الخزينة")
