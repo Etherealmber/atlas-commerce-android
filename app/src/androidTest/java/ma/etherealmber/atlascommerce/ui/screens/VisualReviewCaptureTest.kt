@@ -230,37 +230,22 @@ class VisualReviewCaptureTest {
         val expandHeaderSelector = By.descContains("Expand header")
         val collapsedHeaderVisible = findObjectsSafely(device, expandHeaderSelector)
             .any { node -> visibleBoundsOnScreen(node, device) != null }
-        val homeHeaderLabel = listOf("Home", "Accueil", "الرئيسية")
-            .flatMap { label -> findObjectsSafely(device, By.text(label)) }
-            .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
-            .filter { (_, bounds) -> bounds.top < device.displayHeight / 3 }
-            .minByOrNull { (_, bounds) -> bounds.top }
-            ?.first
         markProgress(
             "Top-bar state before quick actions: quick-menu trigger visible=$quickMenuVisible, " +
-                "collapsed-header control visible=$collapsedHeaderVisible, " +
-                "Home title visible in top third=${homeHeaderLabel != null}",
+                "collapsed-header control visible=$collapsedHeaderVisible",
         )
         if (!quickMenuVisible && collapsedHeaderVisible) {
             clickObject(device, expandHeaderSelector, "Collapsed top bar")
             device.waitForIdle()
             SystemClock.sleep(250L)
             markProgress("Expanded the collapsed top bar before opening quick actions")
-        } else if (!quickMenuVisible && homeHeaderLabel != null) {
-            // The collapsed row's explicit description is absent from some UIAutomator trees.
-            // Tapping its visible Home title still hits the row's click target and expands it.
-            markProgress("Expand-header description absent; tapping the visible Home toolbar title")
-            runCatching { homeHeaderLabel.click() }
-            device.waitForIdle()
-            SystemClock.sleep(250L)
         }
         clickObject(
             device,
             quickMenuSelector,
             "Top-bar quick actions",
             failureContext = "Initial quick-menu trigger visible=$quickMenuVisible; " +
-                "collapsed-header control visible=$collapsedHeaderVisible; " +
-                "Home title visible in top third=${homeHeaderLabel != null}",
+                "collapsed-header control visible=$collapsedHeaderVisible",
         )
         device.waitForIdle()
     }
@@ -268,6 +253,12 @@ class VisualReviewCaptureTest {
     private fun clickDock(device: UiDevice, vararg labels: String) {
         clickText(device, *labels, bottomMost = true, scrollIfNeeded = false)
     }
+
+    private fun findHomeDock(device: UiDevice, labels: List<String>): UiObject2? =
+        labels.flatMap { label -> findObjectsSafely(device, By.text(label)) }
+            .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
+            .maxByOrNull { it.second.bottom }
+            ?.first
 
     private fun waitForDemoHome(device: UiDevice, outputDir: File) {
         val homeLabels = listOf("Home", "Accueil", "الرئيسية")
@@ -624,10 +615,7 @@ class VisualReviewCaptureTest {
 
         markProgress("Returning to Home")
         repeat(3) { attempt ->
-            val homeDock = homeDockLabels
-                .flatMap { label -> findObjectsSafely(device, By.text(label)) }
-                .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
-                .maxByOrNull { it.second.bottom }
+            val homeDock = findHomeDock(device, homeDockLabels)
             val homePageVisible = isHomeTabVisible(device, homeDockLabels, homePageLabels)
 
             if (homePageVisible) {
@@ -671,6 +659,24 @@ class VisualReviewCaptureTest {
                 fail("Atlas returned to sign-in while navigating Home. Current screen text: $visibleText")
             }
             if (backStackPageLabels.none { label -> hasVisibleText(device, label) }) {
+                // A Back action from an overlay can land on a bottom-tab destination while its
+                // floating dock is still entering the composition. Wait for that transient state
+                // to settle before treating an unrecognized destination as an unsafe route.
+                markProgress("No recognized back-stack page or Home dock; waiting for the destination UI to settle")
+                val dockDeadline = SystemClock.uptimeMillis() + 2_500L
+                var settledHomeDock = findHomeDock(device, homeDockLabels)
+                while (settledHomeDock == null && SystemClock.uptimeMillis() < dockDeadline) {
+                    device.waitForIdle()
+                    SystemClock.sleep(150L)
+                    settledHomeDock = findHomeDock(device, homeDockLabels)
+                }
+                if (settledHomeDock != null) {
+                    markProgress("Home dock appeared after the destination settled; selecting Home")
+                    clickDock(device, *homeDockLabels.toTypedArray())
+                    waitForHomeTab(device, homeDockLabels, homePageLabels)
+                    markProgress("Returned to Home through the settled bottom navigation")
+                    return
+                }
                 val visibleText = visibleTextSummary(device)
                 val accessibilityNodes = visibleAccessibilitySummary(device)
                 fail("Cannot safely press Back to return Home. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
