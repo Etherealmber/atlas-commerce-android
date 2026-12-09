@@ -130,7 +130,7 @@ class VisualReviewCaptureTest {
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
             clickDock(device, "Employees", "Employés", "الموظفون")
-            waitForAnyText("Payroll tracking", "Suivi de la paie", "متابعة الرواتب")
+            waitForAnyText("Former", "Anciens", "السابقون")
             capture(device, outputDir, captured, "employees", "Employees", "Main navigation")
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
