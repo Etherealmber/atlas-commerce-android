@@ -227,15 +227,18 @@ class VisualReviewCaptureTest {
         val quickMenuSelector = By.descContains("Quick menu")
         val quickMenuVisible = findObjectsSafely(device, quickMenuSelector)
             .any { node -> visibleBoundsOnScreen(node, device) != null }
-        if (!quickMenuVisible) {
-            val expandHeaderSelector = By.descContains("Expand header")
-            val collapsedHeaderVisible = findObjectsSafely(device, expandHeaderSelector)
-                .any { node -> visibleBoundsOnScreen(node, device) != null }
-            if (collapsedHeaderVisible) {
-                clickObject(device, expandHeaderSelector, "Collapsed top bar")
-                device.waitForIdle()
-                SystemClock.sleep(250L)
-            }
+        val expandHeaderSelector = By.descContains("Expand header")
+        val collapsedHeaderVisible = findObjectsSafely(device, expandHeaderSelector)
+            .any { node -> visibleBoundsOnScreen(node, device) != null }
+        markProgress(
+            "Top-bar state before quick actions: quick-menu trigger visible=$quickMenuVisible, " +
+                "collapsed-header control visible=$collapsedHeaderVisible",
+        )
+        if (!quickMenuVisible && collapsedHeaderVisible) {
+            clickObject(device, expandHeaderSelector, "Collapsed top bar")
+            device.waitForIdle()
+            SystemClock.sleep(250L)
+            markProgress("Expanded the collapsed top bar before opening quick actions")
         }
         clickObject(device, quickMenuSelector, "Top-bar quick actions")
         device.waitForIdle()
@@ -448,6 +451,32 @@ class VisualReviewCaptureTest {
             .joinToString(" | ") { it.take(120) }
             .ifEmpty { "<none>" }
 
+    private fun visibleAccessibilitySummary(device: UiDevice): String {
+        val anyLabel = Pattern.compile("(?s).+")
+        val descriptionNodes = findObjectsSafely(device, By.desc(anyLabel))
+        val textNodes = findObjectsSafely(device, By.text(anyLabel))
+        return (descriptionNodes + textNodes)
+            .asSequence()
+            .mapNotNull { node ->
+                val bounds = visibleBoundsOnScreen(node, device) ?: return@mapNotNull null
+                val text = runCatching { node.text?.trim()?.takeIf(String::isNotEmpty) }.getOrNull()
+                val description = runCatching {
+                    node.contentDescription?.toString()?.trim()?.takeIf(String::isNotEmpty)
+                }.getOrNull()
+                val label = listOfNotNull(
+                    text?.let { "text=\"$it\"" },
+                    description?.let { "desc=\"$it\"" },
+                ).distinct().joinToString(" ")
+                label.takeIf(String::isNotEmpty)?.let { value ->
+                    "${node.className} $value @${bounds.left},${bounds.top}-${bounds.right},${bounds.bottom}"
+                }
+            }
+            .distinct()
+            .take(36)
+            .joinToString(" | ")
+            .ifEmpty { "<none>" }
+    }
+
     private fun saveFailureScreenshot(device: UiDevice, outputDir: File) {
         runCatching {
             val output = File(outputDir, "visual-review-failure.png")
@@ -479,8 +508,9 @@ class VisualReviewCaptureTest {
             SystemClock.sleep(250L)
         }
         val visibleText = visibleTextSummary(device)
-        markProgress("Could not tap $description. Current screen text: $visibleText")
-        fail("Could not tap $description. Current screen text: $visibleText")
+        val accessibilityNodes = visibleAccessibilitySummary(device)
+        markProgress("Could not tap $description. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
+        fail("Could not tap $description. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
     }
 
     private fun findObjectsSafely(device: UiDevice, selector: BySelector): List<UiObject2> =
@@ -498,16 +528,17 @@ class VisualReviewCaptureTest {
         runCatching { node.visibleBounds.takeIf { isOnScreen(it, device) } }.getOrNull()
 
     private fun isHomeTabVisible(device: UiDevice, homeLabels: List<String>, homeContentLabels: List<String>): Boolean {
-        val homeHeaderVisible = homeLabels.any { label ->
-            findObjectsSafely(device, By.text(label)).any { node ->
-                visibleBoundsOnScreen(node, device)?.let { bounds -> bounds.top < device.displayHeight / 2 } == true
-            }
+        // The selected Home label belongs to the floating bottom dock, not the top header. Require
+        // the actual dock label anywhere on screen together with unique Home dashboard content so
+        // another destination's always-visible, unselected Home dock item cannot match.
+        val homeDockLabelVisible = homeLabels.any { label ->
+            findObjectsSafely(device, By.text(label)).any { node -> visibleBoundsOnScreen(node, device) != null }
         }
         val homeContentVisible = homeContentLabels.any { label -> hasVisibleText(device, label) }
         val dashboardErrorVisible = hasVisibleText(device, "Dashboard unavailable") ||
             hasVisibleText(device, "Tableau de bord indisponible") ||
             hasVisibleText(device, "لوحة المعلومات غير متاحة")
-        return homeHeaderVisible && (homeContentVisible || dashboardErrorVisible)
+        return homeDockLabelVisible && (homeContentVisible || dashboardErrorVisible)
     }
 
     private fun waitForHomeTab(device: UiDevice, homeLabels: List<String>, homeContentLabels: List<String>) {
@@ -524,7 +555,8 @@ class VisualReviewCaptureTest {
             SystemClock.sleep(250L)
         }
         val visibleText = visibleTextSummary(device)
-        fail("Timed out waiting for the Home tab to become active. Current screen text: $visibleText")
+        val accessibilityNodes = visibleAccessibilitySummary(device)
+        fail("Timed out waiting for the Home tab to become active. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
     }
 
     private fun returnToHome(device: UiDevice) {
@@ -592,7 +624,8 @@ class VisualReviewCaptureTest {
             }
             if (backStackPageLabels.none { label -> hasVisibleText(device, label) }) {
                 val visibleText = visibleTextSummary(device)
-                fail("Cannot safely press Back to return Home. Current screen text: $visibleText")
+                val accessibilityNodes = visibleAccessibilitySummary(device)
+                fail("Cannot safely press Back to return Home. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
             }
 
             markProgress("Pressing Back from a nested page to return Home (attempt ${attempt + 1})")
