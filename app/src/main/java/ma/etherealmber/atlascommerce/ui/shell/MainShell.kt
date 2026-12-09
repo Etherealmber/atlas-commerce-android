@@ -1615,6 +1615,7 @@ private fun TopBarQuickActionsMenu(
         label = "topBarArrowRotation",
     )
     val badgeText = if (notificationCount > 99) "99+" else notificationCount.toString()
+    val quickMenuDescription = atlasText("Menu rapide (Notifications et Vente)")
 
     Box(contentAlignment = Alignment.Center) {
         BadgedBox(
@@ -1631,12 +1632,17 @@ private fun TopBarQuickActionsMenu(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier
+                    .size(32.dp)
+                    .semantics {
+                        contentDescription = quickMenuDescription
+                        role = Role.Button
+                    },
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                     Icon(
                         imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = atlasText("Menu rapide (Notifications et Vente)"),
+                        contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .size(20.dp)
