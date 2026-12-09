@@ -485,20 +485,73 @@ class VisualReviewCaptureTest {
         runCatching { node.visibleBounds.takeIf { isOnScreen(it, device) } }.getOrNull()
 
     private fun returnToHome(device: UiDevice) {
+        val homeDockLabels = listOf("Home", "Accueil", "الرئيسية")
+        val homePageLabels = listOf(
+            "Good morning", "Good evening", "Here is a snapshot of your business.",
+            "Bonjour", "Bonsoir", "Voici l'essentiel de votre activité.",
+            "صباح الخير", "مساء الخير", "إليك لمحة عن نشاطك التجاري.",
+        )
+        val backStackPageLabels = listOf(
+            "Atlas Agent", "Check updates", "Mises à jour", "التحديثات",
+            "Sales", "Vente", "المبيعات", "Clients", "العملاء",
+            "Notifications", "الإشعارات", "My profile", "Mon profil", "ملفي الشخصي",
+            "Settings", "Paramètres", "الإعدادات",
+        )
+        val signInLabels = listOf("Welcome", "Sign in", "Se connecter", "تسجيل الدخول")
+
         markProgress("Returning to Home")
-        repeat(3) {
-            val homeDock = listOf("Home", "Accueil", "الرئيسية")
+        repeat(3) { attempt ->
+            val homeDock = homeDockLabels
                 .flatMap { label -> findObjectsSafely(device, By.text(label)) }
                 .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
                 .maxByOrNull { it.second.bottom }
             if (homeDock != null && homeDock.second.bottom > device.displayHeight * 3 / 4) {
-                markProgress("Returned to Home")
+                markProgress("Returned to Home; the dock is visible")
                 return
             }
+
+            val homePageVisible = homePageLabels.any { label -> hasVisibleText(device, label) }
+            if (homePageVisible) {
+                markProgress("Home content is visible; waiting for the dock instead of pressing Back")
+                val dockDeadline = SystemClock.uptimeMillis() + 3_000L
+                while (SystemClock.uptimeMillis() < dockDeadline) {
+                    val dockVisible = homeDockLabels.any { label ->
+                        findObjectsSafely(device, By.text(label)).any { node ->
+                            visibleBoundsOnScreen(node, device)?.bottom?.let { it > device.displayHeight * 3 / 4 } == true
+                        }
+                    }
+                    if (dockVisible) {
+                        markProgress("Returned to Home after the dock animation")
+                        return
+                    }
+                    SystemClock.sleep(100L)
+                }
+                val visibleText = visibleTextSummary(device)
+                fail("Home content is visible but the navigation dock did not appear. Current screen text: $visibleText")
+            }
+
+            val currentPackage = runCatching { device.currentPackageName }.getOrNull()
+            if (currentPackage != BuildConfig.APPLICATION_ID) {
+                val visibleText = visibleTextSummary(device)
+                fail("Atlas left the foreground while returning to Home (package: $currentPackage). Current screen text: $visibleText")
+            }
+            if (signInLabels.any { label -> hasVisibleText(device, label) }) {
+                val visibleText = visibleTextSummary(device)
+                fail("Atlas returned to sign-in while navigating Home. Current screen text: $visibleText")
+            }
+            if (backStackPageLabels.none { label -> hasVisibleText(device, label) }) {
+                val visibleText = visibleTextSummary(device)
+                fail("Cannot safely press Back to return Home. Current screen text: $visibleText")
+            }
+
+            markProgress("Pressing Back from a nested page to return Home (attempt ${attempt + 1})")
             device.pressBack()
             device.waitForIdle()
+            SystemClock.sleep(500L)
         }
-        clickDock(device, "Home", "Accueil", "الرئيسية")
+
+        val visibleText = visibleTextSummary(device)
+        fail("Timed out returning to Home without leaving the Atlas screen. Current screen text: $visibleText")
     }
 
     private fun capture(
