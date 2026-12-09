@@ -224,7 +224,20 @@ class VisualReviewCaptureTest {
     }
 
     private fun openQuickMenu(device: UiDevice) {
-        clickObject(device, By.descContains("Quick menu"), "Top-bar quick actions")
+        val quickMenuSelector = By.descContains("Quick menu")
+        val quickMenuVisible = findObjectsSafely(device, quickMenuSelector)
+            .any { node -> visibleBoundsOnScreen(node, device) != null }
+        if (!quickMenuVisible) {
+            val expandHeaderSelector = By.descContains("Expand header")
+            val collapsedHeaderVisible = findObjectsSafely(device, expandHeaderSelector)
+                .any { node -> visibleBoundsOnScreen(node, device) != null }
+            if (collapsedHeaderVisible) {
+                clickObject(device, expandHeaderSelector, "Collapsed top bar")
+                device.waitForIdle()
+                SystemClock.sleep(250L)
+            }
+        }
+        clickObject(device, quickMenuSelector, "Top-bar quick actions")
         device.waitForIdle()
     }
 
