@@ -230,22 +230,37 @@ class VisualReviewCaptureTest {
         val expandHeaderSelector = By.descContains("Expand header")
         val collapsedHeaderVisible = findObjectsSafely(device, expandHeaderSelector)
             .any { node -> visibleBoundsOnScreen(node, device) != null }
+        val homeHeaderLabel = listOf("Home", "Accueil", "الرئيسية")
+            .flatMap { label -> findObjectsSafely(device, By.text(label)) }
+            .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
+            .filter { (_, bounds) -> bounds.top < device.displayHeight / 3 }
+            .minByOrNull { (_, bounds) -> bounds.top }
+            ?.first
         markProgress(
             "Top-bar state before quick actions: quick-menu trigger visible=$quickMenuVisible, " +
-                "collapsed-header control visible=$collapsedHeaderVisible",
+                "collapsed-header control visible=$collapsedHeaderVisible, " +
+                "Home title visible in top third=${homeHeaderLabel != null}",
         )
         if (!quickMenuVisible && collapsedHeaderVisible) {
             clickObject(device, expandHeaderSelector, "Collapsed top bar")
             device.waitForIdle()
             SystemClock.sleep(250L)
             markProgress("Expanded the collapsed top bar before opening quick actions")
+        } else if (!quickMenuVisible && homeHeaderLabel != null) {
+            // The collapsed row's explicit description is absent from some UIAutomator trees.
+            // Tapping its visible Home title still hits the row's click target and expands it.
+            markProgress("Expand-header description absent; tapping the visible Home toolbar title")
+            runCatching { homeHeaderLabel.click() }
+            device.waitForIdle()
+            SystemClock.sleep(250L)
         }
         clickObject(
             device,
             quickMenuSelector,
             "Top-bar quick actions",
             failureContext = "Initial quick-menu trigger visible=$quickMenuVisible; " +
-                "collapsed-header control visible=$collapsedHeaderVisible",
+                "collapsed-header control visible=$collapsedHeaderVisible; " +
+                "Home title visible in top third=${homeHeaderLabel != null}",
         )
         device.waitForIdle()
     }

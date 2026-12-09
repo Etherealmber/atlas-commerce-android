@@ -608,7 +608,7 @@ fun MainShell(
                         shadowElevation = if (useRail) 0.dp else 8.dp,
                     ) {
                         AnimatedContent(
-                            targetState = shellTopBarExpanded,
+                            targetState = shellTopBarExpanded to tab,
                             transitionSpec = {
                                 val contentTransform = if (motionEnabled && !useRail) {
                                     (fadeIn(AtlasMotion.effects(motionEnabled, durationMillis = 160)) +
@@ -621,14 +621,14 @@ fun MainShell(
                                 contentTransform.using(if (motionEnabled) SizeTransform(clip = false) else null)
                             },
                             label = "floating-top-bar-content",
-                        ) { expanded ->
+                        ) { (expanded, currentTab) ->
                             if (expanded) {
                                 AtlasTopBar(
-                                    title = if (!useRail || tab in setOf(MainTab.AGENT, MainTab.SCAN, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS)) tab.localizedLabel() else "",
+                                    title = if (!useRail || currentTab in setOf(MainTab.AGENT, MainTab.SCAN, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS)) currentTab.localizedLabel() else "",
                                     subtitle = null,
                                     windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
                                     containerColor = Color.Transparent,
-                                    titleLeading = if (tab == MainTab.AGENT && !useRail) {
+                                    titleLeading = if (currentTab == MainTab.AGENT && !useRail) {
                                         {
                                             AtlasAgentSurpriseMascot(
                                                 modifier = Modifier.size(30.dp),
@@ -641,7 +641,7 @@ fun MainShell(
                                             )
                                         }
                                     } else null,
-                                    onBack = if (useRail) null else when (tab) {
+                                    onBack = if (useRail) null else when (currentTab) {
                                         MainTab.SETTINGS -> ({ setTabName(MainTab.PROFILE.name) })
                                         MainTab.PROFILE, MainTab.AGENT, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS -> ({ setTabName(lastBottomTabName) })
                                         else -> null
@@ -667,14 +667,14 @@ fun MainShell(
                                             )
                                             Spacer(Modifier.width(4.dp))
                                         }
-                                        if (isForeground && !useRail && tab != MainTab.AGENT && tab != MainTab.SCAN) {
+                                        if (isForeground && !useRail && currentTab != MainTab.AGENT && currentTab != MainTab.SCAN) {
                                             UpdateMiniProgressBall(
                                                 state = updateState,
                                                 onClick = onShowUpdateProgress,
                                             )
                                         }
-                                        if (hasHiddenUpdate && isForeground && tab != MainTab.SCAN) Spacer(Modifier.width(6.dp))
-                                        if (!useRail && tab !in BackStackTabs && tab != MainTab.SCAN) {
+                                        if (hasHiddenUpdate && isForeground && currentTab != MainTab.SCAN) Spacer(Modifier.width(6.dp))
+                                        if (!useRail && currentTab !in BackStackTabs && currentTab != MainTab.SCAN) {
                                             IconButton(
                                                 onClick = { switchTab(MainTab.AGENT) },
                                                 modifier = Modifier.semantics {
@@ -689,7 +689,7 @@ fun MainShell(
                                                 )
                                             }
                                         }
-                                        if (tab == MainTab.AGENT && !useRail) {
+                                        if (currentTab == MainTab.AGENT && !useRail) {
                                             IconButton(onClick = { agentHistoryRequested = true }) {
                                                 Icon(
                                                     imageVector = Icons.Outlined.History,
@@ -718,7 +718,7 @@ fun MainShell(
                                                 )
                                             }
                                         }
-                                        when (tab) {
+                                        when (currentTab) {
                                             MainTab.AGENT, MainTab.SALE -> Unit
 
                                             MainTab.SCAN -> {
@@ -849,8 +849,8 @@ fun MainShell(
                                     is UpdateState.Error -> updateState.info != null
                                     else -> false
                                 }
-                                val showCompactUpdate = isForeground && compactUpdateVisible && tab != MainTab.SCAN
-                                val showCompactAccessories = tab == MainTab.AGENT || showCompactUpdate || user.isDemo
+                                val showCompactUpdate = isForeground && compactUpdateVisible && currentTab != MainTab.SCAN
+                                val showCompactAccessories = currentTab == MainTab.AGENT || showCompactUpdate || user.isDemo
                                 Row(
                                     modifier = Modifier
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -864,7 +864,7 @@ fun MainShell(
                                 ) {
                                     if (showCompactAccessories) {
                                         Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
-                                            if (tab == MainTab.AGENT) {
+                                            if (currentTab == MainTab.AGENT) {
                                                 AtlasAgentSurpriseMascot(
                                                     modifier = Modifier.size(28.dp),
                                                     isTyping = agentState?.input?.isNotBlank() == true,
@@ -879,7 +879,7 @@ fun MainShell(
                                         Spacer(Modifier.width(4.dp))
                                     }
                                     Text(
-                                        text = tab.localizedLabel(),
+                                        text = currentTab.localizedLabel(),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -1627,27 +1627,29 @@ private fun TopBarQuickActionsMenu(
                 }
             },
         ) {
-            Surface(
+            IconButton(
                 onClick = { expanded = !expanded },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .size(32.dp)
-                    .semantics {
-                        contentDescription = quickMenuDescription
-                        role = Role.Button
-                    },
+                modifier = Modifier.semantics {
+                    contentDescription = quickMenuDescription
+                    role = Role.Button
+                },
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer { rotationZ = arrowRotation },
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer { rotationZ = arrowRotation },
+                        )
+                    }
                 }
             }
         }
