@@ -428,17 +428,20 @@ class VisualReviewCaptureTest {
     }
 
     private fun scrollContent(device: UiDevice, direction: Direction): Boolean {
-        // Balance is a Compose LazyColumn. A direct gesture reliably reaches its nested scroll
-        // connection; UIAutomator may report success for an accessibility scroll that leaves the
-        // LazyColumn at the same position, so keep that path only as a fallback.
-        val startY = if (direction == Direction.DOWN) device.displayHeight * 4 / 5 else device.displayHeight / 3
-        val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 4 / 5
-        val gestureMoved = runCatching {
+        // Balance is a Compose LazyColumn. Gesture from the middle of the page, away from the
+        // floating bottom dock, and verify that visible content actually changed before trusting
+        // UiDevice.swipe's injection result. UIAutomator scroll remains a fallback for layouts that
+        // do not consume the direct gesture.
+        val startY = if (direction == Direction.DOWN) device.displayHeight * 2 / 3 else device.displayHeight / 3
+        val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 2 / 3
+        val beforeGesture = visibleTextSummary(device)
+        runCatching {
             device.swipe(device.displayWidth / 2, startY, device.displayWidth / 2, endY, 40)
-        }.getOrDefault(false)
+        }
         device.waitForIdle()
         SystemClock.sleep(250L)
-        if (gestureMoved) return true
+        val afterGesture = visibleTextSummary(device)
+        if (afterGesture != beforeGesture) return true
 
         val scrollable = findObjectsSafely(device, By.scrollable(true))
             .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
@@ -449,7 +452,7 @@ class VisualReviewCaptureTest {
         } ?: false
         device.waitForIdle()
         SystemClock.sleep(250L)
-        return accessibilityScrollSucceeded
+        return accessibilityScrollSucceeded || visibleTextSummary(device) != afterGesture
     }
 
     private fun visibleTextSummary(device: UiDevice): String =
