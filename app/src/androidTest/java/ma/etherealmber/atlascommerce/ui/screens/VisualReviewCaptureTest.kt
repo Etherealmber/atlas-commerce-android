@@ -396,24 +396,28 @@ class VisualReviewCaptureTest {
     }
 
     private fun scrollContent(device: UiDevice, direction: Direction): Boolean {
+        // Balance is a Compose LazyColumn. A direct gesture reliably reaches its nested scroll
+        // connection; UIAutomator may report success for an accessibility scroll that leaves the
+        // LazyColumn at the same position, so keep that path only as a fallback.
+        val startY = if (direction == Direction.DOWN) device.displayHeight * 4 / 5 else device.displayHeight / 3
+        val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 4 / 5
+        val gestureMoved = runCatching {
+            device.swipe(device.displayWidth / 2, startY, device.displayWidth / 2, endY, 40)
+        }.getOrDefault(false)
+        device.waitForIdle()
+        SystemClock.sleep(250L)
+        if (gestureMoved) return true
+
         val scrollable = findObjectsSafely(device, By.scrollable(true))
             .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { bounds -> node to bounds } }
             .maxByOrNull { (_, bounds) -> bounds.width().toLong() * bounds.height() }
             ?.first
-        val accessibilityScrollResult = scrollable?.let { node ->
-            runCatching { node.scroll(direction, 0.55f) }.getOrNull()
-        }
-        val accessibilityScrollSucceeded = accessibilityScrollResult == true
-        val moved = if (accessibilityScrollSucceeded) {
-            true
-        } else {
-            val startY = if (direction == Direction.DOWN) device.displayHeight * 4 / 5 else device.displayHeight / 3
-            val endY = if (direction == Direction.DOWN) device.displayHeight / 3 else device.displayHeight * 4 / 5
-            device.swipe(device.displayWidth / 2, startY, device.displayWidth / 2, endY, 40)
-        }
+        val accessibilityScrollSucceeded = scrollable?.let { node ->
+            runCatching { node.scroll(direction, 0.55f) }.getOrDefault(false)
+        } ?: false
         device.waitForIdle()
-        SystemClock.sleep(200L)
-        return moved
+        SystemClock.sleep(250L)
+        return accessibilityScrollSucceeded
     }
 
     private fun visibleTextSummary(device: UiDevice): String =
