@@ -240,7 +240,13 @@ class VisualReviewCaptureTest {
             SystemClock.sleep(250L)
             markProgress("Expanded the collapsed top bar before opening quick actions")
         }
-        clickObject(device, quickMenuSelector, "Top-bar quick actions")
+        clickObject(
+            device,
+            quickMenuSelector,
+            "Top-bar quick actions",
+            failureContext = "Initial quick-menu trigger visible=$quickMenuVisible; " +
+                "collapsed-header control visible=$collapsedHeaderVisible",
+        )
         device.waitForIdle()
     }
 
@@ -468,11 +474,11 @@ class VisualReviewCaptureTest {
                     description?.let { "desc=\"$it\"" },
                 ).distinct().joinToString(" ")
                 label.takeIf(String::isNotEmpty)?.let { value ->
-                    "${node.className} $value @${bounds.left},${bounds.top}-${bounds.right},${bounds.bottom}"
+                    "${node.className} ${value.take(120)} @${bounds.left},${bounds.top}-${bounds.right},${bounds.bottom}"
                 }
             }
             .distinct()
-            .take(36)
+            .take(52)
             .joinToString(" | ")
             .ifEmpty { "<none>" }
     }
@@ -493,24 +499,51 @@ class VisualReviewCaptureTest {
         progressFile?.appendText("${Instant.now()} $message\n")
     }
 
-    private fun clickObject(device: UiDevice, selector: BySelector, description: String) {
+    private fun clickObject(
+        device: UiDevice,
+        selector: BySelector,
+        description: String,
+        failureContext: String? = null,
+    ) {
         markProgress("Waiting for $description")
         val deadline = SystemClock.uptimeMillis() + pageWaitMs
+        var selectorMatched = false
+        var lastMatchedBounds: String? = null
+        var lastClickFailure: String? = null
         while (SystemClock.uptimeMillis() < deadline) {
             val found = runCatching { device.findObject(selector) }.getOrNull()
-            if (found != null && visibleBoundsOnScreen(found, device) != null) {
-                if (runCatching { found.click() }.isSuccess) {
-                    device.waitForIdle()
-                    markProgress("Tapped $description")
-                    return
+            if (found != null) {
+                selectorMatched = true
+                val rawBounds = runCatching { found.visibleBounds }.getOrNull()
+                if (rawBounds != null) {
+                    lastMatchedBounds = rawBounds.toString()
+                    if (isOnScreen(rawBounds, device)) {
+                        val clickResult = runCatching { found.click() }
+                        if (clickResult.isSuccess) {
+                            device.waitForIdle()
+                            markProgress("Tapped $description")
+                            return
+                        }
+                        lastClickFailure = clickResult.exceptionOrNull()?.let { error ->
+                            "${error.javaClass.simpleName}: ${error.message}"
+                        }
+                    }
                 }
             }
             SystemClock.sleep(250L)
         }
         val visibleText = visibleTextSummary(device)
         val accessibilityNodes = visibleAccessibilitySummary(device)
-        markProgress("Could not tap $description. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
-        fail("Could not tap $description. Current screen text: $visibleText. Accessibility nodes: $accessibilityNodes")
+        val diagnostics = listOfNotNull(
+            failureContext,
+            "selector matched=$selectorMatched",
+            "last matched bounds=${lastMatchedBounds ?: "<none>"}",
+            lastClickFailure?.let { "last click error=$it" },
+            "Current screen text: $visibleText",
+            "Accessibility nodes: $accessibilityNodes",
+        ).joinToString(". ")
+        markProgress("Could not tap $description. $diagnostics")
+        fail("Could not tap $description. $diagnostics")
     }
 
     private fun findObjectsSafely(device: UiDevice, selector: BySelector): List<UiObject2> =
