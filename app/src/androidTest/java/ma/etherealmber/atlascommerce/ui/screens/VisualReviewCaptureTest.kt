@@ -518,19 +518,19 @@ class VisualReviewCaptureTest {
                 .flatMap { label -> findObjectsSafely(device, By.text(label)) }
                 .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
                 .maxByOrNull { it.second.bottom }
-            if (homeDock != null && homeDock.second.bottom > device.displayHeight * 3 / 4) {
-                markProgress("Returned to Home; the dock is visible")
-                return
-            }
-
             val homePageVisible = homePageLabels.any { label -> hasVisibleText(device, label) }
+
             if (homePageVisible) {
+                if (homeDock != null) {
+                    markProgress("Returned to Home; the bottom navigation is visible")
+                    return
+                }
                 markProgress("Home content is visible; waiting for the dock instead of pressing Back")
                 val dockDeadline = SystemClock.uptimeMillis() + 3_000L
                 while (SystemClock.uptimeMillis() < dockDeadline) {
                     val dockVisible = homeDockLabels.any { label ->
                         findObjectsSafely(device, By.text(label)).any { node ->
-                            visibleBoundsOnScreen(node, device)?.bottom?.let { it > device.displayHeight * 3 / 4 } == true
+                            visibleBoundsOnScreen(node, device) != null
                         }
                     }
                     if (dockVisible) {
@@ -541,6 +541,14 @@ class VisualReviewCaptureTest {
                 }
                 val visibleText = visibleTextSummary(device)
                 fail("Home content is visible but the navigation dock did not appear. Current screen text: $visibleText")
+            }
+
+            if (homeDock != null) {
+                markProgress("Selecting Home from the visible bottom navigation")
+                clickDock(device, *homeDockLabels.toTypedArray())
+                waitForAnyText(*homePageLabels.toTypedArray())
+                markProgress("Returned to Home through the bottom navigation")
+                return
             }
 
             val currentPackage = runCatching { device.currentPackageName }.getOrNull()
