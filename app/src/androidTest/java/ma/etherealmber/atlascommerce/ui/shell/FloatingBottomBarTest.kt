@@ -26,7 +26,7 @@ class FloatingBottomBarTest {
     val compose = createComposeRule()
 
     @Test
-    fun raisedSelectionRemainsASelectableTabAndMovesWithSelection() {
+    fun everyDestinationIncludingScanKeepsAStableInDockSelectionTarget() {
         var selected by mutableStateOf(MainTab.HOME)
         compose.setContent {
             AtlasTheme(themeMode = ThemeMode.LIGHT) {
@@ -43,9 +43,21 @@ class FloatingBottomBarTest {
             }
         }
 
+        val homeCenter = compose.onNodeWithText("Home").fetchSemanticsNode().boundsInRoot.center
+        val productsCenter = compose.onNodeWithText("Products").fetchSemanticsNode().boundsInRoot.center
+        val scanCenter = compose.onNodeWithText("Scan").fetchSemanticsNode().boundsInRoot.center
+
         compose.onNodeWithText("Home").assertIsSelected().performClick()
         compose.onNodeWithText("Products").assertIsNotSelected().performClick()
         compose.runOnIdle { assertEquals(MainTab.PRODUCTS, selected) }
         compose.onNodeWithText("Products").assertIsSelected()
+        assertEquals(homeCenter, compose.onNodeWithText("Home").fetchSemanticsNode().boundsInRoot.center)
+        assertEquals(productsCenter, compose.onNodeWithText("Products").fetchSemanticsNode().boundsInRoot.center)
+
+        compose.onNodeWithText("Scan").assertIsNotSelected().performClick()
+        compose.runOnIdle { assertEquals(MainTab.SCAN, selected) }
+        compose.onNodeWithText("Scan").assertIsSelected()
+        assertEquals(scanCenter, compose.onNodeWithText("Scan").fetchSemanticsNode().boundsInRoot.center)
+        assertEquals(homeCenter, compose.onNodeWithText("Home").fetchSemanticsNode().boundsInRoot.center)
     }
 }

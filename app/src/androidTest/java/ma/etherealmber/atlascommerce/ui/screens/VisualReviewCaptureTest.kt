@@ -101,6 +101,7 @@ class VisualReviewCaptureTest {
 
             // Main destinations available to an owner/admin demo account.
             clickDock(device, "Home", "Accueil", "الرئيسية")
+            assertScanTabInsideDock(device)
             capture(device, outputDir, captured, "home", "Home", "Main navigation")
 
             clickDock(device, "Products", "Produits", "المنتجات")
@@ -135,16 +136,12 @@ class VisualReviewCaptureTest {
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
             clickObject(device, By.descContains("Open Atlas Agent"), "Atlas Agent shortcut")
-            // The collapsed floating header can hide its title from text matching; use an
-            // Agent-only in-page action as a stable navigation marker.
-            waitForAnyText(
-                "Atlas Agent",
-                "مساعد Atlas",
-                "Check updates",
-                "Mises à jour",
-                "التحديثات",
-            )
+            waitForAnyText("Quick actions", "Actions rapides", "إجراءات سريعة")
             capture(device, outputDir, captured, "agent", "Atlas Agent", "Main navigation")
+            clickText(device, "Quick actions", "Actions rapides", "إجراءات سريعة")
+            waitForAnyText("My work status", "Mon activité", "حالة أعمالي")
+            capture(device, outputDir, captured, "agent-quick-actions", "Atlas Agent · quick actions", "Atlas Agent")
+            clickText(device, "Close", "Fermer", "إغلاق", bottomMost = true)
             returnToHome(device)
 
             openQuickMenu(device)
@@ -256,6 +253,26 @@ class VisualReviewCaptureTest {
 
     private fun clickDock(device: UiDevice, vararg labels: String) {
         clickText(device, *labels, bottomMost = true, scrollIfNeeded = false)
+    }
+
+    private fun assertScanTabInsideDock(device: UiDevice) {
+        val homeBounds = findHomeDock(device, listOf("Home", "Accueil", "الرئيسية"))
+            ?.let { node -> visibleBoundsOnScreen(node, device) }
+        val scanBounds = findHomeDock(device, listOf("Scan", "Scanner", "الماسح", "المسح"))
+            ?.let { node -> visibleBoundsOnScreen(node, device) }
+        assertTrue("Could not locate Home and Scan labels in the bottom dock.", homeBounds != null && scanBounds != null)
+        val home = requireNotNull(homeBounds)
+        val scan = requireNotNull(scanBounds)
+
+        val rowTolerance = (device.displayHeight / 50).coerceAtLeast(8)
+        val scanLabelSharesDockRow = kotlin.math.abs(scan.centerY() - home.centerY()) <= rowTolerance
+        val floatingScanControl = findObjectsSafely(device, By.desc("Scan"))
+            .mapNotNull { node -> visibleBoundsOnScreen(node, device) }
+            .any { bounds -> bounds.centerY() < home.centerY() - rowTolerance }
+        assertTrue(
+            "The Scan destination should stay in the bottom dock's selection row, not float above page content.",
+            scanLabelSharesDockRow && !floatingScanControl,
+        )
     }
 
     private fun findHomeDock(device: UiDevice, labels: List<String>): UiObject2? =

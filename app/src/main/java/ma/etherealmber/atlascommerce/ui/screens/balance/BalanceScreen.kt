@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.stickyHeader
 import ma.etherealmber.atlascommerce.ui.icons.AtlasIcons as Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -378,6 +380,7 @@ private fun BalanceReportActionSkeleton() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BalanceScreen(
     onToast: (String) -> Unit,
@@ -681,14 +684,20 @@ fun BalanceScreen(
                     )
                 }
             }
-            item(key = "balance-sections") {
-                TabRow(selectedTabIndex = section.ordinal) {
-                    BalanceSection.entries.forEach { tab ->
-                        Tab(
-                            selected = section == tab,
-                            onClick = { section = tab },
-                            text = { Text(when (tab) { BalanceSection.MOVEMENTS -> atlasText("Mouvements", "Transactions", "الحركات"); BalanceSection.CLIENTS -> atlasText("Comptes", "Accounts", "الحسابات"); BalanceSection.REPORTS -> atlasText("Rapports", "Reports", "التقارير") }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
+            stickyHeader(key = "balance-sections") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                ) {
+                    TabRow(selectedTabIndex = section.ordinal) {
+                        BalanceSection.entries.forEach { tab ->
+                            Tab(
+                                selected = section == tab,
+                                onClick = { section = tab },
+                                text = { Text(when (tab) { BalanceSection.MOVEMENTS -> atlasText("Mouvements", "Transactions", "الحركات"); BalanceSection.CLIENTS -> atlasText("Comptes", "Accounts", "الحسابات"); BalanceSection.REPORTS -> atlasText("Rapports", "Reports", "التقارير") }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
                     }
                 }
             }
@@ -959,14 +968,28 @@ private fun MonthSelector(
         ?.takeIf { it in availablePeriods }
         ?: availablePeriods.first()
     val monthsInSelectedYear = availablePeriods.filter { it.year == current.year }
+    val selectedPeriodIndex = availablePeriods.indexOf(current).coerceAtLeast(0)
+    val previousPeriod = availablePeriods.getOrNull(selectedPeriodIndex + 1)
+    val nextPeriod = availablePeriods.getOrNull(selectedPeriodIndex - 1)
     var monthMenuExpanded by remember { mutableStateOf(false) }
     var yearMenuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        IconButton(
+            onClick = { previousPeriod?.let { onSelect(it.toString()) } },
+            enabled = previousPeriod != null,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = atlasText("Mois précédent", "Previous month", "الشهر السابق"),
+                modifier = Modifier.size(20.dp),
+            )
+        }
         Box(Modifier.weight(1f)) {
             FilledTonalButton(
                 onClick = { monthMenuExpanded = true },
@@ -1016,6 +1039,17 @@ private fun MonthSelector(
                     )
                 }
             }
+        }
+        IconButton(
+            onClick = { nextPeriod?.let { onSelect(it.toString()) } },
+            enabled = nextPeriod != null,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = atlasText("Mois suivant", "Next month", "الشهر التالي"),
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
