@@ -8,11 +8,16 @@ SERVER_URL="${SCREENSHOT_SERVER_URL:-https://stock.afmarbre.com}"
 OUTPUT_DIR="${ANDROID_VISUAL_REVIEW_DIR:-${RUNNER_TEMP:-/tmp}/atlas-android-visual-review}"
 GALLERY_DIR="${ANDROID_VISUAL_REVIEW_GALLERY_DIR:-$OUTPUT_DIR}"
 CAPTURE_PROFILE="${ANDROID_VISUAL_REVIEW_PROFILE:-phone}"
+CAPTURE_NAVIGATION_MODE="${ANDROID_VISUAL_REVIEW_NAVIGATION_MODE:-system}"
 BUILD_LOG="$OUTPUT_DIR/gradle-build.log"
 BUILD_TIMEOUT_SECONDS="${ANDROID_VISUAL_REVIEW_BUILD_TIMEOUT_SECONDS:-900}"
 
 if [[ "$CAPTURE_PROFILE" != "phone" && "$CAPTURE_PROFILE" != "tablet" ]]; then
   echo "Unsupported Android visual-review profile: $CAPTURE_PROFILE (expected phone or tablet)." >&2
+  exit 2
+fi
+if [[ "$CAPTURE_NAVIGATION_MODE" != "system" && "$CAPTURE_NAVIGATION_MODE" != "three-button" && "$CAPTURE_NAVIGATION_MODE" != "gestural" ]]; then
+  echo "Unsupported Android navigation mode: $CAPTURE_NAVIGATION_MODE (expected system, three-button, or gestural)." >&2
   exit 2
 fi
 
@@ -79,6 +84,7 @@ timeout --kill-after=30s "${INSTRUMENTATION_TIMEOUT_SECONDS}s" \
   adb shell am instrument -w -r \
   -e server_url "$SERVER_URL" \
   -e capture_profile "$CAPTURE_PROFILE" \
+  -e navigation_mode "$CAPTURE_NAVIGATION_MODE" \
   -e class "$TEST_CLASS" \
   "$TEST_PACKAGE/androidx.test.runner.AndroidJUnitRunner" >"$TEST_LOG" 2>&1
 TEST_STATUS=$?

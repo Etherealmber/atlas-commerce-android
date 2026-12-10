@@ -45,8 +45,8 @@ class MainActivity : FragmentActivity() {
         notificationInstallInfo = UpdateNotificationActions.installInfoFrom(intent)
         notificationInstallRequested = UpdateNotificationActions.installRequested(intent)
         enableEdgeToEdge()
-        // Let the app surface/content draw behind Android's navigation area. The
-        // floating Atlas navigation pill itself remains opaque in MainShell.
+        // Keep Android's selected gesture or three-button navigation mode user-controlled.
+        // Draw behind its system area; the floating Atlas navigation pill stays opaque in MainShell.
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false

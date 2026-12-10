@@ -119,6 +119,7 @@ import ma.etherealmber.atlascommerce.ui.components.AtlasAvatar
 import ma.etherealmber.atlascommerce.ui.components.AtlasSurpriseDialog
 import ma.etherealmber.atlascommerce.ui.components.nextSurprise
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingDockPadding
+import ma.etherealmber.atlascommerce.ui.components.atlasFloatingDockContentPaddingDp
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingTopBarPadding
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingTopBarExpanded
 import ma.etherealmber.atlascommerce.ui.components.TabletNavigationLayout
@@ -975,9 +976,13 @@ fun MainShell(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
         }
+        // Use the live system inset, which follows the user's active gesture or button navigation mode.
         val navigationInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
         CompositionLocalProvider(
-            LocalAtlasFloatingDockPadding provides if (showBottomNavigation) 116.dp + navigationInset else 0.dp,
+            LocalAtlasFloatingDockPadding provides atlasFloatingDockContentPaddingDp(
+                showBottomNavigation = showBottomNavigation,
+                navigationBarsInset = navigationInset,
+            ),
             LocalAtlasFloatingTopBarPadding provides if (!useRail && showShellTopBar && shellTopBarVisible) 76.dp else 0.dp,
             LocalAtlasFloatingTopBarExpanded provides shellTopBarExpanded,
         ) {

@@ -42,7 +42,7 @@ fi
 export PATH="$SDKMANAGER_DIR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
 mkdir -p "$OUTPUT_DIR" "$AVD_HOME"
-rm -rf "$OUTPUT_DIR/phone" "$OUTPUT_DIR/tablet"
+rm -rf "$OUTPUT_DIR/phone" "$OUTPUT_DIR/phone-three-button" "$OUTPUT_DIR/phone-gestural" "$OUTPUT_DIR/tablet"
 rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html \
     "$EMULATOR_LOG" "$CAPTURE_LOG" "$PROGRESS_LOG" "$SDK_LICENSE_LOG" \
     "$SDKMANAGER_LOG" "$AVDMANAGER_LOG" "$ADB_SETUP_LOG"
@@ -297,13 +297,23 @@ progress "Android emulator reached sys.boot_completed"
 run_device_setup "Dismissing the emulator keyguard" input keyevent 82 || exit $?
 
 run_profile_capture() {
-    local profile="$1" profile_output="$OUTPUT_DIR/$1" status
-    progress "Building and capturing the Android $profile layout"
+    local profile="$1"
+    local navigation_mode="${2:-system}"
+    local output_name="$profile" profile_output status
+    if [[ "$profile" == "phone" ]]; then
+        case "$navigation_mode" in
+            three-button) output_name="phone-three-button" ;;
+            gestural) output_name="phone-gestural" ;;
+        esac
+    fi
+    profile_output="$OUTPUT_DIR/$output_name"
+    progress "Building and capturing the Android $profile layout ($navigation_mode navigation)"
     trap - ERR
     set +e
     ANDROID_VISUAL_REVIEW_DIR="$profile_output" \
         ANDROID_VISUAL_REVIEW_GALLERY_DIR="$OUTPUT_DIR" \
         ANDROID_VISUAL_REVIEW_PROFILE="$profile" \
+        ANDROID_VISUAL_REVIEW_NAVIGATION_MODE="$navigation_mode" \
         bash scripts/run_android_visual_review.sh 2>&1 | tee -a "$CAPTURE_LOG"
     PIPE_STATUS=("${PIPESTATUS[@]}")
     set -e
@@ -316,12 +326,39 @@ run_profile_capture() {
     return "$status"
 }
 
+select_phone_navigation_mode() {
+    case "$1" in
+        three-button)
+            run_device_setup "Selecting classic three-button Android navigation" cmd overlay enable com.android.internal.systemui.navbar.threebutton
+            run_device_setup "Disabling gesture navigation for the phone capture" cmd overlay disable com.android.internal.systemui.navbar.gestural
+            ;;
+        gestural)
+            run_device_setup "Selecting gesture Android navigation" cmd overlay enable com.android.internal.systemui.navbar.gestural
+            run_device_setup "Disabling three-button navigation for the phone capture" cmd overlay disable com.android.internal.systemui.navbar.threebutton
+            ;;
+        *)
+            echo "Unsupported phone navigation mode: $1" >&2
+            return 2
+            ;;
+    esac
+}
+
 run_device_setup "Restoring the phone emulator display size" wm size reset
 run_device_setup "Restoring the phone emulator display density" wm density reset
 run_device_setup "Locking phone capture to portrait orientation" settings put system accelerometer_rotation 0
 run_device_setup "Selecting portrait orientation for phone capture" settings put system user_rotation 0
-if run_profile_capture phone; then
-    progress "Phone visual-review capture completed"
+select_phone_navigation_mode three-button
+if run_profile_capture phone three-button; then
+    progress "Phone visual-review capture completed with three-button navigation"
+else
+    CAPTURE_STATUS=$?
+    report_capture_failure
+    exit "$CAPTURE_STATUS"
+fi
+
+select_phone_navigation_mode gestural
+if run_profile_capture phone gestural; then
+    progress "Phone visual-review capture completed with gesture navigation"
 else
     CAPTURE_STATUS=$?
     report_capture_failure
@@ -344,5 +381,5 @@ run_device_setup "Restoring emulator display size after tablet capture" wm size 
 run_device_setup "Restoring emulator display density after tablet capture" wm density reset
 run_device_setup "Restoring portrait orientation after tablet capture" settings put system user_rotation 0
 run_device_setup "Re-enabling automatic rotation after tablet capture" settings put system accelerometer_rotation 1
-progress "Phone and tablet visual-review gallery is ready"
+progress "Gesture, three-button, and tablet visual-review gallery is ready"
 exit 0

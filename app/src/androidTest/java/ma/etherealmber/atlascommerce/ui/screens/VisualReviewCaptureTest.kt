@@ -36,6 +36,7 @@ class VisualReviewCaptureTest {
     private val pageWaitMs = 45_000L
     private val outputDirName = "atlas-visual-review"
     private var captureProfile = "phone"
+    private var captureNavigationMode = "system"
 
     @Test
     fun captureEveryPrimaryPageAndBalanceSection() {
@@ -51,6 +52,14 @@ class VisualReviewCaptureTest {
         captureProfile = arguments.getString("capture_profile")?.trim()?.lowercase().orEmpty().ifBlank { "phone" }
         check(captureProfile == "phone" || captureProfile == "tablet") {
             "Unsupported visual-review capture profile: $captureProfile"
+        }
+        captureNavigationMode = arguments.getString("navigation_mode")
+            ?.trim()
+            ?.lowercase()
+            .orEmpty()
+            .ifBlank { "system" }
+        check(captureNavigationMode in setOf("system", "three-button", "gestural")) {
+            "Unsupported visual-review navigation mode: $captureNavigationMode"
         }
         if (captureProfile == "tablet") {
             assertTrue(
@@ -237,6 +246,7 @@ class VisualReviewCaptureTest {
             .put("capturedAt", Instant.now().toString())
             .put("device", android.os.Build.MODEL)
             .put("profile", captureProfile)
+            .put("navigationMode", captureNavigationMode)
             .put("width", device.displayWidth)
             .put("height", device.displayHeight)
             .put("screenshots", JSONArray(captured))
@@ -813,7 +823,12 @@ class VisualReviewCaptureTest {
         SystemClock.sleep(700L)
         val fileName = "$name.png"
         val output = File(outputDir, fileName)
-        val profileLabel = if (captureProfile == "tablet") "Tablet" else "Phone"
+        val profileLabel = when {
+            captureProfile == "tablet" -> "Tablet"
+            captureNavigationMode == "three-button" -> "Phone · 3-button navigation"
+            captureNavigationMode == "gestural" -> "Phone · gesture navigation"
+            else -> "Phone"
+        }
         val profileTitle = "$profileLabel · $title"
         assertTrue("Could not capture $profileTitle.", device.takeScreenshot(output))
         assertTrue("Screenshot $fileName is empty.", output.length() > 0L)
