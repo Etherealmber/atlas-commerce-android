@@ -147,7 +147,11 @@ class VisualReviewCaptureTest {
             capture(device, outputDir, captured, "employees", "Employees", "Main navigation")
 
             clickDock(device, "Home", "Accueil", "الرئيسية")
-            clickObject(device, By.descContains("Open Atlas Agent"), "Atlas Agent shortcut")
+            if (captureProfile == "tablet") {
+                clickDock(device, "Atlas Agent")
+            } else {
+                clickObject(device, By.descContains("Open Atlas Agent"), "Atlas Agent shortcut")
+            }
             waitForAnyText("Quick actions", "Actions rapides", "إجراءات سريعة")
             capture(device, outputDir, captured, "agent", "Atlas Agent", "Main navigation")
             clickText(device, "Quick actions", "Actions rapides", "إجراءات سريعة")
@@ -156,28 +160,48 @@ class VisualReviewCaptureTest {
             clickText(device, "Close", "Fermer", "إغلاق", bottomMost = true)
             returnToHome(device)
 
-            openQuickMenu(device)
-            clickText(device, "Sale", "Vente", "بيع", topMost = true)
+            if (captureProfile == "tablet") {
+                clickDock(device, "New sale", "Nouvelle vente", "بيع جديد")
+            } else {
+                openQuickMenu(device)
+                clickText(device, "Sale", "Vente", "بيع", topMost = true)
+            }
             waitForAnyText("Sales", "Vente", "المبيعات")
             capture(device, outputDir, captured, "sales", "Sales", "Main navigation")
             returnToHome(device)
 
-            openQuickMenu(device)
-            clickText(device, "Clients", "العملاء", topMost = true)
+            if (captureProfile == "tablet") {
+                clickDock(device, "Clients", "العملاء")
+            } else {
+                openQuickMenu(device)
+                clickText(device, "Clients", "العملاء", topMost = true)
+            }
             waitForAnyText("Clients", "العملاء")
             capture(device, outputDir, captured, "clients", "Clients", "Main navigation")
             returnToHome(device)
 
-            openQuickMenu(device)
-            clickText(device, "Notifications", "الإشعارات", topMost = true)
+            if (captureProfile == "tablet") {
+                clickDock(device, "Notifications", "الإشعارات")
+            } else {
+                openQuickMenu(device)
+                clickText(device, "Notifications", "الإشعارات", topMost = true)
+            }
             waitForAnyText("Notifications", "الإشعارات")
             capture(device, outputDir, captured, "notifications", "Notifications", "Main navigation")
             returnToHome(device)
 
-            clickObject(device, By.descContains("Open profile"), "Profile shortcut")
+            if (captureProfile == "tablet") {
+                clickObject(device, By.descContains("Profile photo"), "Tablet profile shortcut")
+            } else {
+                clickObject(device, By.descContains("Open profile"), "Profile shortcut")
+            }
             waitForAnyText("My profile", "Mon profil", "ملفي الشخصي")
             capture(device, outputDir, captured, "profile", "Profile", "Account")
-            clickObject(device, By.desc("Settings"), "Settings shortcut")
+            if (captureProfile == "tablet") {
+                clickDock(device, "Settings", "Paramètres", "الإعدادات")
+            } else {
+                clickObject(device, By.desc("Settings"), "Settings shortcut")
+            }
             waitForAnyText("Settings", "Paramètres", "الإعدادات")
             capture(device, outputDir, captured, "settings", "Settings", "Account")
             returnToHome(device)
