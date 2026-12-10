@@ -25,6 +25,21 @@ class AtlasThemePaletteTest {
     }
 
     @Test
+    fun financeChartsUseOnlyGreenForPositiveAndRedForOutflows() {
+        assertEquals(Color(0xFF15803D), LightPalette.chartSales)
+        assertEquals(Color(0xFF15803D), LightPalette.chartIncome)
+        assertEquals(Color(0xFF15803D), LightPalette.chartReceivable)
+        assertEquals(Color(0xFFDC2626), LightPalette.chartExpense)
+        assertEquals(Color(0xFFDC2626), LightPalette.chartPayable)
+
+        assertEquals(Color(0xFF86EFAC), DarkPalette.chartSales)
+        assertEquals(Color(0xFF86EFAC), DarkPalette.chartIncome)
+        assertEquals(Color(0xFF86EFAC), DarkPalette.chartReceivable)
+        assertEquals(Color(0xFFFCA5A5), DarkPalette.chartExpense)
+        assertEquals(Color(0xFFFCA5A5), DarkPalette.chartPayable)
+    }
+
+    @Test
     fun mascotUsesFriendlyThemeGradientsAndNeverPureBlackFaceDetails() {
         val dark = atlasAgentMascotColors(dark = true)
         val light = atlasAgentMascotColors(dark = false)

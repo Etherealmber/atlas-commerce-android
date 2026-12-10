@@ -242,11 +242,11 @@ val LightPalette = AtlasPalette(
     heroText = Color.White,
     heroMutedText = AtlasNeutral.lightHeroMuted,
     heroPill = Color.White.copy(alpha = 0.10f),
-    chartSales = Color(0xFF2563EB),
+    chartSales = Color(0xFF15803D),
     chartIncome = Color(0xFF15803D),
     chartExpense = Color(0xFFDC2626),
-    chartReceivable = Color(0xFF7C3AED),
-    chartPayable = Color(0xFFD97706),
+    chartReceivable = Color(0xFF15803D),
+    chartPayable = Color(0xFFDC2626),
 )
 
 val DarkPalette = AtlasPalette(
@@ -267,11 +267,11 @@ val DarkPalette = AtlasPalette(
     heroText = DarkOnBg,
     heroMutedText = DarkMuted,
     heroPill = Color.White.copy(alpha = 0.10f),
-    chartSales = Color(0xFF60A5FA),
+    chartSales = Color(0xFF86EFAC),
     chartIncome = Color(0xFF86EFAC),
     chartExpense = Color(0xFFFCA5A5),
-    chartReceivable = Color(0xFFC4B5FD),
-    chartPayable = Color(0xFFFCD34D),
+    chartReceivable = Color(0xFF86EFAC),
+    chartPayable = Color(0xFFFCA5A5),
 )
 
 val LocalAtlasPalette = staticCompositionLocalOf { LightPalette }

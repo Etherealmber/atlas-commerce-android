@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
@@ -90,6 +91,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1272,6 +1274,7 @@ internal fun AtlasFloatingBottomBar(
 ) {
     val barColor = MaterialTheme.colorScheme.surface
     val motionEnabled = LocalAtlasAnimationsEnabled.current
+    val layoutDirection = LocalLayoutDirection.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -1283,6 +1286,27 @@ internal fun AtlasFloatingBottomBar(
     ) {
         val compactWidth = maxWidth < 420.dp
         val dockWidth = if (maxWidth >= 680.dp) 640.dp else maxWidth
+        val sidePadding = if (compactWidth) 4.dp else 8.dp
+        val tabSpacing = if (compactWidth) 1.dp else 4.dp
+        val tabCount = tabs.size.coerceAtLeast(1)
+        val tabGaps = tabSpacing * (tabs.size - 1).coerceAtLeast(0).toFloat()
+        val tabSlotWidth = (dockWidth - sidePadding * 2 - tabGaps).coerceAtLeast(0.dp) / tabCount
+        val selectedIndex = tabs.indexOf(selected)
+        val selectedBubbleVisible = selectedIndex in tabs.indices
+        val visualIndex = if (layoutDirection == LayoutDirection.Ltr) selectedIndex else tabs.lastIndex - selectedIndex
+        val bubbleTargetOffset = if (selectedBubbleVisible) {
+            -dockWidth / 2f + sidePadding +
+                (tabSlotWidth + tabSpacing) * visualIndex.toFloat() + tabSlotWidth / 2f
+        } else {
+            0.dp
+        }
+        val bubbleOffset by animateDpAsState(
+            targetValue = bubbleTargetOffset,
+            animationSpec = AtlasMotion.navigation(motionEnabled),
+            label = "nav-selection-bubble-position",
+        )
+        val bubbleSize = if (compactWidth) 46.dp else 50.dp
+
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter).width(dockWidth).height(64.dp),
             shape = RoundedCornerShape(26.dp),
@@ -1292,8 +1316,8 @@ internal fun AtlasFloatingBottomBar(
             shadowElevation = 8.dp,
         ) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = if (compactWidth) 4.dp else 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 1.dp else 4.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = sidePadding, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(tabSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { item ->
@@ -1304,6 +1328,32 @@ internal fun AtlasFloatingBottomBar(
                         compactWidth = compactWidth,
                         modifier = Modifier.weight(1f),
                         onClick = { onSelect(item) },
+                    )
+                }
+            }
+        }
+
+        if (selectedBubbleVisible) {
+            val selectedTab = tabs[selectedIndex]
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .absoluteOffset(x = bubbleOffset, y = 22.dp)
+                    .size(bubbleSize)
+                    .testTag("floating-bottom-bar-selected-indicator"),
+                shape = CircleShape,
+                color = barColor,
+                contentColor = MaterialTheme.colorScheme.primary,
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                tonalElevation = 1.dp,
+                shadowElevation = 8.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = selectedTab.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (compactWidth) 23.dp else 26.dp),
                     )
                 }
             }
@@ -1350,19 +1400,6 @@ private fun FloatingBottomBarItem(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
-            // Keep the familiar raised selection bubble, but place it inside the dock so every
-            // destination has the same stable hit target and never lifts over page content.
-            Surface(
-                modifier = Modifier.matchParentSize(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.primary,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.76f)),
-                tonalElevation = 1.dp,
-                shadowElevation = 4.dp,
-            ) {}
-        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -1375,6 +1412,7 @@ private fun FloatingBottomBarItem(
                     modifier = Modifier
                         .size(if (compactWidth) 22.dp else 24.dp)
                         .graphicsLayer {
+                            alpha = if (selected) 0f else 1f
                             scaleX = (if (motionEnabled) iconScale else 1f) * pressScale
                             scaleY = (if (motionEnabled) iconScale else 1f) * pressScale
                         },

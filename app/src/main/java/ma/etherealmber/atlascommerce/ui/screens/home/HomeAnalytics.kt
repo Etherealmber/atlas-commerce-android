@@ -567,7 +567,7 @@ internal fun FinanceMovementFlowChart(summary: ma.etherealmber.atlascommerce.dat
     val entries = listOf(
         Triple(atlasText("Ventes encaissées", "Sales received", "مبيعات محصلة"), summary.salesReceived, palette.chartSales),
         Triple(atlasText("Dépenses", "Expenses", "المصروفات"), summary.expenses, palette.chartExpense),
-        Triple(atlasText("Salaires versés", "Payroll paid", "رواتب مدفوعة"), summary.payrollPaid, palette.chartReceivable),
+        Triple(atlasText("Salaires versés", "Payroll paid", "رواتب مدفوعة"), summary.payrollPaid, palette.chartExpense),
         Triple(atlasText("Fournisseurs réglés", "Suppliers paid", "الموردون المدفوعون"), summary.supplierPaid, palette.chartPayable),
     )
     val maximum = entries.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0

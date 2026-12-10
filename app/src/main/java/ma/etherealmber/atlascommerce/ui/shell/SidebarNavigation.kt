@@ -52,6 +52,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,6 +77,8 @@ internal fun AtlasSidebarBrand(
     modifier: Modifier = Modifier,
 ) {
     val motionEnabled = LocalAtlasAnimationsEnabled.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val brandName = atlasText("Atlas Commerce", "Atlas Commerce", "أطلس للتجارة")
     val lockupAlpha by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = if (motionEnabled) tween(300) else tween(0),
@@ -87,31 +91,53 @@ internal fun AtlasSidebarBrand(
     )
     Row(
         modifier = modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(8.dp)),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.weight(1f).height(58.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+        if (expanded && isRtl) {
             AtlasAnimatedBrand(
-                modifier = Modifier.width(142.dp)
-                    .graphicsLayer { alpha = lockupAlpha },
-                height = 46.dp,
-                tint = MaterialTheme.colorScheme.onSurface,
-                interactive = false,
-                morphKey = expanded,
-                contentDescription = "Atlas Commerce",
-            )
-            AtlasAnimatedBrand(
-                modifier = Modifier.size(if (expanded) 30.dp else 24.dp)
-                    .graphicsLayer { alpha = markAlpha },
-                height = if (expanded) 30.dp else 24.dp,
+                modifier = Modifier.size(30.dp).graphicsLayer { alpha = lockupAlpha },
+                height = 30.dp,
                 tint = MaterialTheme.colorScheme.onSurface,
                 markOnly = true,
                 interactive = false,
                 morphKey = expanded,
-                contentDescription = "Atlas Commerce",
+                contentDescription = brandName,
             )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = brandName,
+                modifier = Modifier.graphicsLayer { alpha = lockupAlpha },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(58.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AtlasAnimatedBrand(
+                    modifier = Modifier.width(142.dp).graphicsLayer { alpha = lockupAlpha },
+                    height = 46.dp,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    interactive = false,
+                    morphKey = expanded,
+                    contentDescription = brandName,
+                )
+                AtlasAnimatedBrand(
+                    modifier = Modifier.size(if (expanded) 30.dp else 24.dp)
+                        .graphicsLayer { alpha = markAlpha },
+                    height = if (expanded) 30.dp else 24.dp,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    markOnly = true,
+                    interactive = false,
+                    morphKey = expanded,
+                    contentDescription = brandName,
+                )
+            }
         }
     }
 }

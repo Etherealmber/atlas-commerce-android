@@ -214,6 +214,7 @@ class VisualReviewCaptureTest {
             waitForAnyText("Restart required", "Redémarrage nécessaire", "يلزم إعادة التشغيل")
             clickText(device, "Restart now", "Redémarrer maintenant", "أعد التشغيل الآن")
             waitForAnyText("الرئيسية")
+            if (captureProfile == "tablet") waitForAnyText("أطلس للتجارة")
             clickDock(device, "الرصيد")
             waitForAnyText("الخزينة")
             clickText(device, "الحركات")
