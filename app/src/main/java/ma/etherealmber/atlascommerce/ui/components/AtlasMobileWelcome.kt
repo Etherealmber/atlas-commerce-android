@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -36,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ma.etherealmber.atlascommerce.core.AppDetails
 import ma.etherealmber.atlascommerce.core.Roles
 import ma.etherealmber.atlascommerce.core.ThemeMode
 import ma.etherealmber.atlascommerce.ui.icons.AtlasIcons as Icons
@@ -81,25 +83,41 @@ private enum class WelcomeStep(val id: String) {
     HELLO("hello"), THEME("theme"), FEATURES("features"), SHOTS("shots"), READY("ready"),
 }
 
-private data class WelcomeShot(val title: String, val caption: String, val imageName: String)
-private data class WelcomeFeature(val title: String, val body: String, val icon: ImageVector)
+private data class WelcomeShot(
+    val title: String,
+    val titleEnglish: String,
+    val titleArabic: String,
+    val caption: String,
+    val captionEnglish: String,
+    val captionArabic: String,
+    val imageName: String,
+)
+private data class WelcomeFeature(
+    val title: String,
+    val titleEnglish: String,
+    val titleArabic: String,
+    val body: String,
+    val bodyEnglish: String,
+    val bodyArabic: String,
+    val icon: ImageVector,
+)
 
 private val welcomeShots = listOf(
-    WelcomeShot("Accueil", "Trésorerie, stock et alertes en un coup d’œil.", "phone-home-demo"),
-    WelcomeShot("Produits", "Catalogue, seuils bas et réapprovisionnement.", "phone-products-demo"),
-    WelcomeShot("Scan", "Code-barres → fiche produit en une seconde.", "android-scan-demo"),
-    WelcomeShot("Balance", "Recettes, dépenses et caisse au même endroit.", "phone-balance-demo"),
+    WelcomeShot("Accueil", "Home", "الرئيسية", "Trésorerie, stock et alertes en un coup d’œil.", "Cash, stock, and alerts at a glance.", "الخزينة والمخزون والتنبيهات في لمحة.", "phone-home-demo"),
+    WelcomeShot("Produits", "Products", "المنتجات", "Catalogue, seuils bas et réapprovisionnement.", "Catalog, low-stock alerts, and replenishment.", "الكتالوج وتنبيهات انخفاض المخزون وإعادة التزويد.", "phone-products-demo"),
+    WelcomeShot("Scan", "Scan", "المسح", "Code-barres → fiche produit en une seconde.", "Barcode to product details in a second.", "من الرمز الشريطي إلى تفاصيل المنتج في ثانية.", "android-scan-demo"),
+    WelcomeShot("Balance", "Balance", "الرصيد", "Recettes, dépenses et caisse au même endroit.", "Income, expenses, and cash in one place.", "الإيرادات والمصروفات والصندوق في مكان واحد.", "phone-balance-demo"),
 )
 
 private fun welcomeFeatures(role: String): List<WelcomeFeature> = buildList {
     if (Roles.canAdjustStock(role) || Roles.normalize(role) == Roles.STOCK) {
-        add(WelcomeFeature("Scanner", "Visez un code-barres : la fiche produit, le stock et l’historique s’ouvrent.", Icons.Outlined.QrCodeScanner))
+        add(WelcomeFeature("Scanner", "Scanner", "الماسح", "Visez un code-barres : la fiche produit, le stock et l’historique s’ouvrent.", "Scan a barcode to open product details, stock, and history.", "امسح رمزاً شريطياً لعرض تفاصيل المنتج والمخزون والسجل.", Icons.Outlined.QrCodeScanner))
     }
-    add(WelcomeFeature("Produits & stock", "Cherchez, filtrez les ruptures et proposez un ajustement au bureau.", Icons.Outlined.Inventory2))
+    add(WelcomeFeature("Produits & stock", "Products & stock", "المنتجات والمخزون", "Cherchez, filtrez les ruptures et proposez un ajustement au bureau.", "Search, filter low stock, and request an adjustment from the team.", "ابحث وصفِّ المنتجات منخفضة المخزون واطلب تعديلاً من الفريق.", Icons.Outlined.Inventory2))
     if (Roles.canCreateDocuments(role)) {
-        add(WelcomeFeature("Vente rapide", "Un ticket, un paiement : la caisse et le stock se mettent à jour.", Icons.Outlined.ShoppingCart))
+        add(WelcomeFeature("Vente rapide", "Quick sale", "بيع سريع", "Un ticket, un paiement : la caisse et le stock se mettent à jour.", "Create a receipt and take payment; cash and stock update together.", "أنشئ إيصالاً واستلم الدفع؛ يتحدث الصندوق والمخزون معاً.", Icons.Outlined.ShoppingCart))
     }
-    add(WelcomeFeature("Atlas Agent", "« Rapport du jour », « Stock bas ? » : l’agent prépare, vous confirmez.", Icons.Outlined.Bot))
+    add(WelcomeFeature("Atlas Agent", "Atlas Agent", "مساعد Atlas", "« Rapport du jour », « Stock bas ? » : l’agent prépare, vous confirmez.", "Ask for today's report or low stock; the agent prepares it for you to confirm.", "اطلب تقرير اليوم أو المخزون المنخفض؛ يجهزه المساعد لتراجعه.", Icons.Outlined.Bot))
 }
 
 private data class WelcomePalette(
@@ -148,15 +166,15 @@ fun AtlasMobileWelcomeScreen(
     var selectedTheme by remember(themeMode) { mutableIntStateOf(themeMode.ordinal) }
     val selectedThemeMode = ThemeMode.entries.getOrElse(selectedTheme) { ThemeMode.SYSTEM }
     val themeLabel = when (selectedThemeMode) {
-        ThemeMode.LIGHT -> "Clair"
-        ThemeMode.DARK -> "Sombre"
-        ThemeMode.SYSTEM -> "Système"
+        ThemeMode.LIGHT -> atlasText("Clair")
+        ThemeMode.DARK -> atlasText("Sombre")
+        ThemeMode.SYSTEM -> atlasText("Système")
     }
     val featureItems = remember(role) { welcomeFeatures(role) }
     val forwardLabel = when (currentStep) {
-        WelcomeStep.HELLO -> "Commencer"
-        WelcomeStep.READY -> "Ouvrir Atlas"
-        else -> "Continuer"
+        WelcomeStep.HELLO -> atlasText("Commencer", "Get started", "ابدأ")
+        WelcomeStep.READY -> atlasText("Ouvrir Atlas", "Open Atlas", "افتح Atlas")
+        else -> atlasText("Continuer", "Continue", "متابعة")
     }
 
     LaunchedEffect(stepIndex) {
@@ -226,13 +244,13 @@ fun AtlasMobileWelcomeScreen(
             }
             Spacer(Modifier.weight(1f))
             Surface(
-                modifier = Modifier.heightIn(min = 36.dp).clickable { onComplete() },
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onComplete() },
                 shape = CircleShape,
                 color = colors.card,
                 border = BorderStroke(1.dp, colors.line),
             ) {
                 Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    Text("Passer", color = colors.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(atlasText("Passer", "Skip", "تخطي"), color = colors.foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -245,8 +263,10 @@ fun AtlasMobileWelcomeScreen(
                     if (!animationsEnabled) EnterTransition.None togetherWith ExitTransition.None
                     else {
                         val direction = if (targetState >= initialState) 1 else -1
-                        (slideInHorizontally(tween(220)) { direction * it / 30 } + fadeIn(tween(220))) togetherWith
-                            (slideOutHorizontally(tween(220)) { -direction * it / 30 } + fadeOut(tween(220)))
+                        (slideInHorizontally(AtlasMotion.navigation(animationsEnabled)) { direction * it / 30 } +
+                            fadeIn(AtlasMotion.effects(animationsEnabled, durationMillis = 200))) togetherWith
+                            (slideOutHorizontally(AtlasMotion.navigation(animationsEnabled)) { -direction * it / 30 } +
+                                fadeOut(AtlasMotion.effects(animationsEnabled, durationMillis = 160)))
                     }
                 },
                 label = "atlas-mobile-welcome-step",
@@ -276,13 +296,22 @@ fun AtlasMobileWelcomeScreen(
                                         animateWhenVisible = true,
                                     )
                                 }
+                                val greetingName = firstName.trim().substringBefore(' ')
                                 WelcomeHeading(
-                                    text = if (firstName.isBlank()) "Bonjour" else "Bonjour, ${firstName.trim().substringBefore(' ')}",
+                                    text = if (greetingName.isBlank()) {
+                                        atlasText("Bonjour", "Hello", "مرحباً")
+                                    } else {
+                                        atlasText("Bonjour, $greetingName", "Hello, $greetingName", "مرحباً، $greetingName")
+                                    },
                                     modifier = Modifier.focusRequester(focusRequester),
                                     colors = colors,
                                 )
                                 Text(
-                                    "Atlas Commerce dans votre poche : scanner, vendre et suivre votre stock, où que vous soyez.",
+                                    atlasText(
+                                        "Atlas Commerce dans votre poche : scanner, vendre et suivre votre stock, où que vous soyez.",
+                                        "Atlas Commerce in your pocket: scan, sell, and follow your stock wherever you are.",
+                                        "Atlas Commerce في جيبك: امسح المنتجات وبع وتابع مخزونك أينما كنت.",
+                                    ),
                                     color = colors.muted,
                                     style = MaterialTheme.typography.bodyLarge,
                                 )
@@ -290,7 +319,11 @@ fun AtlasMobileWelcomeScreen(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    listOf("Synchronisé avec le bureau", "Fonctionne hors ligne", "v0.9.3").forEach { label ->
+                                    listOf(
+                                        atlasText("Synchronisé avec le bureau", "Synced with your office", "متزامن مع المكتب"),
+                                        atlasText("Fonctionne hors ligne", "Works offline", "يعمل دون اتصال"),
+                                        atlasText("Version", "Version", "الإصدار") + " ${AppDetails.VERSION_NAME}",
+                                    ).forEach { label ->
                                         Surface(shape = CircleShape, color = colors.soft, border = BorderStroke(1.dp, colors.line)) {
                                             Text(label, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp), color = colors.foreground, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
@@ -298,22 +331,29 @@ fun AtlasMobileWelcomeScreen(
                                 }
                             }
                             WelcomeStep.THEME -> {
-                                WelcomeKicker("Apparence", colors)
-                                WelcomeHeading("Choisissez votre thème", Modifier.focusRequester(focusRequester), colors)
-                                Text("Modifiable à tout moment dans Profil → Réglages.", color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+                                WelcomeKicker(atlasText("Apparence", "Appearance", "المظهر"), colors)
+                                WelcomeHeading(atlasText("Choisissez votre thème", "Choose your theme", "اختر المظهر"), Modifier.focusRequester(focusRequester), colors)
+                                Text(
+                                    atlasText(
+                                        "Modifiable à tout moment dans Profil → Réglages.",
+                                        "You can change this any time in Profile → Settings.",
+                                        "يمكنك تغييره في أي وقت من الملف الشخصي ← الإعدادات.",
+                                    ),
+                                    color = colors.muted,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
                                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                     listOf(
-                                        Triple(ThemeMode.LIGHT, "Clair", "Surfaces blanches, idéal en journée") to Icons.Outlined.Sun,
-                                        Triple(ThemeMode.DARK, "Sombre", "Charbon neutre, repose les yeux") to Icons.Outlined.Moon,
-                                        Triple(ThemeMode.SYSTEM, "Système", "Suit le réglage du téléphone") to Icons.Outlined.Computer,
+                                        Triple(ThemeMode.LIGHT, atlasText("Clair"), atlasText("Surfaces blanches, idéal en journée", "Bright surfaces, ideal in daylight", "أسطح فاتحة مثالية للنهار")) to Icons.Outlined.Sun,
+                                        Triple(ThemeMode.DARK, atlasText("Sombre"), atlasText("Charbon neutre, repose les yeux", "Neutral charcoal, easier on the eyes", "فحمي محايد ومريح للعينين")) to Icons.Outlined.Moon,
+                                        Triple(ThemeMode.SYSTEM, atlasText("Système"), atlasText("Suit le réglage du téléphone", "Follows your phone setting", "يتبع إعداد الهاتف")) to Icons.Outlined.Computer,
                                     ).forEach { (choice, icon) ->
                                         val (mode, label, hint) = choice
                                         WelcomeThemeChoice(
-                                            mode = mode,
                                             label = label,
                                             hint = hint,
                                             icon = icon,
-                                            selected = themeMode == mode,
+                                            selected = selectedThemeMode == mode,
                                             colors = colors,
                                             onClick = {
                                                 selectedTheme = mode.ordinal
@@ -324,8 +364,8 @@ fun AtlasMobileWelcomeScreen(
                                 }
                             }
                             WelcomeStep.FEATURES -> {
-                                WelcomeKicker("Sur votre téléphone", colors)
-                                WelcomeHeading("L’essentiel, au bout du pouce", Modifier.focusRequester(focusRequester), colors)
+                                WelcomeKicker(atlasText("Sur votre téléphone", "On your phone", "على هاتفك"), colors)
+                                WelcomeHeading(atlasText("L’essentiel, au bout du pouce", "The essentials at your fingertips", "الأساسيات في متناول يدك"), Modifier.focusRequester(focusRequester), colors)
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     featureItems.forEach { feature ->
                                         Surface(
@@ -342,18 +382,26 @@ fun AtlasMobileWelcomeScreen(
                                                     Icon(feature.icon, contentDescription = null, tint = colors.foreground, modifier = Modifier.size(20.dp))
                                                 }
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text(feature.title, color = colors.foreground, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                                    Text(feature.body, color = colors.muted, style = MaterialTheme.typography.bodySmall)
+                                                    Text(atlasText(feature.title, feature.titleEnglish, feature.titleArabic), color = colors.foreground, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                                    Text(atlasText(feature.body, feature.bodyEnglish, feature.bodyArabic), color = colors.muted, style = MaterialTheme.typography.bodySmall)
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                Text("Factures, devis, paie et rapports complets restent sur ordinateur.", color = colors.muted, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    atlasText(
+                                        "Factures, devis, paie et rapports complets restent sur ordinateur.",
+                                        "Full invoices, quotes, payroll, and reports are available on desktop.",
+                                        "الفواتير وعروض الأسعار والرواتب والتقارير الكاملة متاحة على الكمبيوتر.",
+                                    ),
+                                    color = colors.muted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                             }
                             WelcomeStep.SHOTS -> {
-                                WelcomeKicker("Captures réelles", colors)
-                                WelcomeHeading("Voici à quoi ça ressemble", Modifier.focusRequester(focusRequester), colors)
+                                WelcomeKicker(atlasText("Captures réelles", "Real screens", "شاشات فعلية"), colors)
+                                WelcomeHeading(atlasText("Voici à quoi ça ressemble", "Take a look around", "إليك لمحة عن التطبيق"), Modifier.focusRequester(focusRequester), colors)
                                 HorizontalPager(
                                     state = pagerState,
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 380.dp, max = 520.dp),
@@ -361,18 +409,24 @@ fun AtlasMobileWelcomeScreen(
                                     contentPadding = PaddingValues(horizontal = 0.dp),
                                 ) { imagePage ->
                                     val shot = welcomeShots[imagePage]
+                                    val shotTitle = atlasText(shot.title, shot.titleEnglish, shot.titleArabic)
+                                    val shotCaption = atlasText(shot.caption, shot.captionEnglish, shot.captionArabic)
                                     Column(
                                         modifier = Modifier.fillMaxSize(),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         androidx.compose.foundation.Image(
                                             painter = painterResource(themedShot(shot.imageName, dark)),
-                                            contentDescription = "Capture réelle : ${shot.title} sur mobile",
+                                            contentDescription = atlasText(
+                                                "Capture réelle : ${shot.title} sur mobile",
+                                                "Real ${shot.titleEnglish} screen on mobile",
+                                                "شاشة ${shot.titleArabic} فعلية على الهاتف",
+                                            ),
                                             modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.card),
                                             contentScale = ContentScale.Fit,
                                         )
-                                        Text(shot.title, color = colors.foreground, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                        Text(shot.caption, color = colors.muted, style = MaterialTheme.typography.bodySmall)
+                                        Text(shotTitle, color = colors.foreground, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                        Text(shotCaption, color = colors.muted, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -388,12 +442,12 @@ fun AtlasMobileWelcomeScreen(
                                 Box(Modifier.size(62.dp).clip(CircleShape).background(colors.soft), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.foreground, modifier = Modifier.size(30.dp))
                                 }
-                                WelcomeHeading("Tout est prêt", Modifier.focusRequester(focusRequester), colors)
+                                WelcomeHeading(atlasText("Tout est prêt", "You're all set", "كل شيء جاهز"), Modifier.focusRequester(focusRequester), colors)
                                 Text(
                                     buildAnnotatedString {
-                                        append("Thème : ")
+                                        append(atlasText("Thème : ", "Theme: ", "المظهر: "))
                                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = colors.foreground)) { append(themeLabel) }
-                                        append(". Vos choix sont enregistrés sur ce téléphone.")
+                                        append(atlasText(". Vos choix sont enregistrés sur ce téléphone.", ". Your choices are saved on this phone.", ". تم حفظ اختياراتك على هذا الهاتف."))
                                     },
                                     color = colors.muted,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -404,9 +458,13 @@ fun AtlasMobileWelcomeScreen(
                                             Icon(Icons.Outlined.Compass, contentDescription = null, tint = colors.foreground, modifier = Modifier.size(20.dp))
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("Visite guidée mobile", color = colors.foreground, fontWeight = FontWeight.SemiBold)
+                                            Text(atlasText("Visite guidée mobile", "Mobile guided tour", "جولة إرشادية للهاتف"), color = colors.foreground, fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                "Elle démarre à l’ouverture : accueil, barre du bas, scan, menu rapide, Atlas Agent et profil. C’est une simple démonstration : elle n’ajoute rien à votre base de données et vous pouvez la passer à tout moment.",
+                                                atlasText(
+                                                    "Elle démarre à l’ouverture : accueil, barre du bas, scan, menu rapide, Atlas Agent et profil. C’est une simple démonstration : elle n’ajoute rien à votre base de données et vous pouvez la passer à tout moment.",
+                                                    "It starts when Atlas opens and previews Home, the bottom bar, scanning, quick actions, Atlas Agent, and Profile. This is only a tour: it does not add anything to your data, and you can skip it at any time.",
+                                                    "تبدأ عند فتح Atlas وتعرض الرئيسية والشريط السفلي والمسح والإجراءات السريعة ومساعد Atlas والملف الشخصي. إنها جولة توضيحية فقط ولا تضيف بيانات، ويمكنك تخطيها في أي وقت.",
+                                                ),
                                                 color = colors.muted,
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
@@ -414,12 +472,19 @@ fun AtlasMobileWelcomeScreen(
                                     }
                                 }
                                 Surface(
-                                    modifier = Modifier.align(Alignment.CenterHorizontally).clickable { onComplete() },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) { onComplete() },
                                     shape = CircleShape,
                                     color = Color.Transparent,
                                     border = BorderStroke(1.dp, colors.line),
                                 ) {
-                                    Text("Ouvrir sans la visite", modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = colors.muted, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        atlasText("Ouvrir sans la visite", "Open without the tour", "المتابعة دون الجولة"),
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        color = colors.muted,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                         }
@@ -435,24 +500,33 @@ fun AtlasMobileWelcomeScreen(
         ) {
             if (stepIndex > 0) {
                 Surface(
-                    modifier = Modifier.size(52.dp).clickable { stepIndex = (stepIndex - 1).coerceAtLeast(0) },
+                    modifier = Modifier.size(52.dp).clickable(role = Role.Button) { stepIndex = (stepIndex - 1).coerceAtLeast(0) },
                     shape = CircleShape,
                     color = colors.card,
                     border = BorderStroke(1.dp, colors.line),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Étape précédente", tint = colors.foreground)
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = atlasText("Étape précédente", "Previous step", "الخطوة السابقة"),
+                            tint = colors.foreground,
+                        )
                     }
                 }
             }
             Surface(
-                modifier = Modifier.weight(1f).height(52.dp).clickable {
-                    if (stepIndex < 4) stepIndex += 1 else onCompleteWithTour()
-                },
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                    .clickable(role = Role.Button) {
+                        if (stepIndex < 4) stepIndex += 1 else onCompleteWithTour()
+                    },
                 shape = RoundedCornerShape(16.dp),
                 color = colors.primary,
             ) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(forwardLabel, color = colors.onPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(8.dp))
                     Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
@@ -480,7 +554,6 @@ private fun WelcomeKicker(text: String, colors: WelcomePalette) {
 
 @Composable
 private fun WelcomeThemeChoice(
-    mode: ThemeMode,
     label: String,
     hint: String,
     icon: ImageVector,
@@ -489,7 +562,10 @@ private fun WelcomeThemeChoice(
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = colors.card,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.foreground else colors.line),

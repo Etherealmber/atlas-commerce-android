@@ -119,6 +119,8 @@ fun ScanScreen(
     viewModel: ScanViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val floatingDockPadding = LocalAtlasFloatingDockPadding.current
+    val phoneDockClearance = scanDockClearanceDp(hasFloatingBottomDock = floatingDockPadding > 0.dp)
     val queuedInventoryOperations by viewModel.inventoryQueueEntries.collectAsStateWithLifecycle()
     val inventoryQueueReadError by viewModel.inventoryQueueReadError.collectAsStateWithLifecycle()
     val inventoryQueueReplaying by viewModel.inventoryQueueReplaying.collectAsStateWithLifecycle()
@@ -392,7 +394,9 @@ fun ScanScreen(
         }
 
         Surface(
-            modifier = Modifier.padding(bottom = LocalAtlasFloatingDockPadding.current),
+            // Reserve the dynamic system-navigation inset and the dock footprint on phones,
+            // then leave a small touch-safe gap. Tablet scan uses its rail and adds no gap.
+            modifier = Modifier.padding(bottom = floatingDockPadding + phoneDockClearance),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
         ) {

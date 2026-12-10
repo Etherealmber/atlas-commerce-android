@@ -12,6 +12,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** Extra scroll-end space follows Android's live navigation-bar inset and the floating dock. */
+internal fun atlasFloatingDockContentPaddingDp(showBottomNavigation: Boolean, navigationBarsInset: Dp): Dp =
+    if (showBottomNavigation) 116.dp + navigationBarsInset else 0.dp
+
 /** Extra scroll-end space needed only when the floating bottom dock overlays the page. */
 val LocalAtlasFloatingDockPadding = staticCompositionLocalOf { 0.dp }
 

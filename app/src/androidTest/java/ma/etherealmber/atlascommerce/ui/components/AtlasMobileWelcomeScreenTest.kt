@@ -3,8 +3,9 @@ package ma.etherealmber.atlascommerce.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -44,6 +45,24 @@ class AtlasMobileWelcomeScreenTest {
         compose.runOnIdle { assertTrue(!underlyingTapped.value) }
         compose.onNodeWithText("Passer").performClick()
         compose.runOnIdle { assertTrue(tourFinished) }
+    }
+
+    @Test
+    fun themeChoicesExposeSelectionAndUpdateImmediately() {
+        compose.setContent {
+            AtlasTheme(themeMode = ThemeMode.LIGHT) {
+                AtlasMobileWelcomeScreen(
+                    themeMode = ThemeMode.SYSTEM,
+                    initialStep = 1,
+                    onComplete = {},
+                    onThemeSelected = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Système").assertIsSelected()
+        compose.onNodeWithText("Sombre").assertIsNotSelected().performClick()
+        compose.onNodeWithText("Sombre").assertIsSelected()
     }
 
     @Test

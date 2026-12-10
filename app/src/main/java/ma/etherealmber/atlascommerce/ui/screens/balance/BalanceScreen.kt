@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -100,6 +100,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private enum class BalanceSection { MOVEMENTS, CLIENTS, REPORTS }
+private enum class BalanceSummaryLayout { PHONE, TABLET, WIDE }
 
 @Composable
 private fun BalanceDataLoading(
@@ -380,6 +381,7 @@ private fun BalanceReportActionSkeleton() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BalanceScreen(
     onToast: (String) -> Unit,
@@ -411,6 +413,7 @@ fun BalanceScreen(
     var reportSelection by remember { mutableStateOf(FinanceReportSelection()) }
     var showReportSelection by remember { mutableStateOf(false) }
     var showEntryDialog by remember { mutableStateOf(false) }
+    var entryMenuExpanded by remember { mutableStateOf(false) }
     var pendingExpenseDelete by remember { mutableStateOf<FinanceStatementRowDto?>(null) }
     var expenseDeletePassword by remember { mutableStateOf("") }
     var entryKind by remember { mutableStateOf(EntryKind.EXPENSE) }
@@ -586,77 +589,116 @@ fun BalanceScreen(
             item(key = "balance-heading") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(
-                        start = 16.dp,
-                        end = 12.dp,
-                        top = 10.dp + LocalAtlasFloatingTopBarPadding.current,
+                        start = 8.dp,
+                        end = 4.dp,
+                        top = 10.dp + LocalAtlasFloatingTopBarPadding.current, // zero in the tablet rail layout
                         bottom = 8.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        atlasText("Trésorerie · créances · mouvements", "Cash · receivables · transactions", "الخزينة · المستحقات · الحركات"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        MonthSelector(
-                            selectedPeriod = state.selectedPeriod,
-                            onSelect = viewModel::selectPeriod,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = refreshBalance,
-                            enabled = !state.refreshing,
-                            modifier = Modifier.size(48.dp),
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val compactHeading = maxWidth < 400.dp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (state.refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser les soldes"), modifier = Modifier.size(22.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    atlasText("Trésorerie", "Cash flow", "الخزينة"),
+                                    style = if (compactHeading) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    atlasText(
+                                        "Soldes et mouvements de la période",
+                                        "Balances and activity for this period",
+                                        "الأرصدة والحركات لهذه الفترة",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    entryKind = EntryKind.EXPENSE
+                                    showEntryDialog = true
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    atlasText("Dépense", "Expense", "مصروف"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { entryMenuExpanded = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.MoreVert,
+                                        contentDescription = atlasText("Autres types d’écriture", "More entry types", "أنواع قيود أخرى"),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = entryMenuExpanded,
+                                    onDismissRequest = { entryMenuExpanded = false },
+                                ) {
+                                    EntryKind.entries.filterNot { it == EntryKind.EXPENSE }.forEach { kind ->
+                                        DropdownMenuItem(
+                                            text = { Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic)) },
+                                            leadingIcon = { Icon(kind.icon, contentDescription = null) },
+                                            onClick = {
+                                                entryMenuExpanded = false
+                                                entryKind = kind
+                                                showEntryDialog = true
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = refreshBalance,
+                                enabled = !state.refreshing,
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                if (state.refreshing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser les soldes"), modifier = Modifier.size(22.dp))
+                            }
                         }
                     }
+                    MonthSelector(
+                        selectedPeriod = state.selectedPeriod,
+                        onSelect = viewModel::selectPeriod,
+                    )
                 }
             }
-            item(key = "balance-entry-actions") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            stickyHeader(key = "balance-sections") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
                 ) {
-                    EntryKind.entries.forEach { kind ->
-                        val open = {
-                            entryKind = kind
-                            showEntryDialog = true
+                    TabRow(selectedTabIndex = section.ordinal) {
+                        BalanceSection.entries.forEach { tab ->
+                            Tab(
+                                selected = section == tab,
+                                onClick = { section = tab },
+                                text = { Text(when (tab) { BalanceSection.MOVEMENTS -> atlasText("Mouvements", "Transactions", "الحركات"); BalanceSection.CLIENTS -> atlasText("Comptes", "Accounts", "الحسابات"); BalanceSection.REPORTS -> atlasText("Rapports", "Reports", "التقارير") }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
                         }
-                        if (kind == EntryKind.EXPENSE) {
-                            Button(onClick = open) {
-                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.width(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
-                            }
-                        } else {
-                            FilledTonalButton(onClick = open) {
-                                Icon(kind.icon, contentDescription = null, modifier = Modifier.width(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(atlasText(kind.quickLabel, kind.quickEnglish, kind.quickArabic))
-                            }
-                        }
-                    }
-                }
-            }
-            item(key = "balance-sections") {
-                TabRow(selectedTabIndex = section.ordinal) {
-                    BalanceSection.entries.forEach { tab ->
-                        Tab(
-                            selected = section == tab,
-                            onClick = { section = tab },
-                            text = { Text(when (tab) { BalanceSection.MOVEMENTS -> atlasText("Mouvements", "Transactions", "الحركات"); BalanceSection.CLIENTS -> atlasText("Comptes", "Accounts", "الحسابات"); BalanceSection.REPORTS -> atlasText("Rapports", "Reports", "التقارير") }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
                     }
                 }
             }
@@ -687,6 +729,22 @@ fun BalanceScreen(
                     when (section) {
                     BalanceSection.MOVEMENTS -> {
                         val finance = state.finance
+                        if (finance != null) {
+                            item(key = "balance-summary") {
+                                BalanceSummary(
+                                    opening = finance.openingBalance,
+                                    closing = finance.closingBalance,
+                                    income = finance.salesReceived,
+                                    outflows = finance.expenses + finance.payrollPaid + finance.supplierPaid,
+                                    currency = finance.currency,
+                                    layout = when {
+                                        maxWidth < 600.dp -> BalanceSummaryLayout.PHONE
+                                        maxWidth < 900.dp -> BalanceSummaryLayout.TABLET
+                                        else -> BalanceSummaryLayout.WIDE
+                                    },
+                                )
+                            }
+                        }
                         state.periodBreakdown?.let { periodData ->
                             item(key = "cash-bank-summary") {
                                 CashBankDashboard(periodData, finance?.currency ?: periodData.currency)
@@ -705,16 +763,6 @@ fun BalanceScreen(
                             }
                         }
                         if (finance != null) {
-                            item(key = "balance-summary") {
-                                BalanceSummary(
-                                    opening = finance.openingBalance,
-                                    closing = finance.closingBalance,
-                                    income = finance.salesReceived,
-                                    outflows = finance.expenses + finance.payrollPaid + finance.supplierPaid,
-                                    currency = finance.currency,
-                                    compact = maxWidth < 600.dp,
-                                )
-                            }
                             item(key = "flow-panels") {
                                 val breakdown = state.periodBreakdown
                                 val outflows = if (breakdown != null) {
@@ -727,13 +775,37 @@ fun BalanceScreen(
                                 val categoryTitle = if (breakdown != null) atlasText("Dépenses par catégorie", "Expenses by category", "المصروفات حسب الفئة") else atlasText("Sorties par type", "Expenses by type", "المصروفات حسب النوع")
                                 if (maxWidth < 600.dp) {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        FinanceFlowCard(categoryTitle, outflows, finance.currency)
-                                        FinanceFlowCard(atlasText("Entrées et sorties", "Income and expenses", "الإيرادات والمصروفات"), listOf(atlasText("Entrées") to incomingTotal, atlasText("Sorties") to outgoingTotal), finance.currency)
+                                        FinanceFlowCard(
+                                            categoryTitle,
+                                            outflows.map { (label, amount) -> Triple(label, amount, Atlas.palette.chartExpense) },
+                                            finance.currency,
+                                        )
+                                        FinanceFlowCard(
+                                            atlasText("Entrées et sorties", "Income and expenses", "الإيرادات والمصروفات"),
+                                            listOf(
+                                                Triple(atlasText("Entrées"), incomingTotal, Atlas.palette.chartIncome),
+                                                Triple(atlasText("Sorties"), outgoingTotal, Atlas.palette.chartExpense),
+                                            ),
+                                            finance.currency,
+                                        )
                                     }
                                 } else {
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        FinanceFlowCard(categoryTitle, outflows, finance.currency, Modifier.weight(1f))
-                                        FinanceFlowCard(atlasText("Entrées et sorties", "Income and expenses", "الإيرادات والمصروفات"), listOf(atlasText("Entrées") to incomingTotal, atlasText("Sorties") to outgoingTotal), finance.currency, Modifier.weight(1f))
+                                        FinanceFlowCard(
+                                            categoryTitle,
+                                            outflows.map { (label, amount) -> Triple(label, amount, Atlas.palette.chartExpense) },
+                                            finance.currency,
+                                            Modifier.weight(1f),
+                                        )
+                                        FinanceFlowCard(
+                                            atlasText("Entrées et sorties", "Income and expenses", "الإيرادات والمصروفات"),
+                                            listOf(
+                                                Triple(atlasText("Entrées"), incomingTotal, Atlas.palette.chartIncome),
+                                                Triple(atlasText("Sorties"), outgoingTotal, Atlas.palette.chartExpense),
+                                            ),
+                                            finance.currency,
+                                            Modifier.weight(1f),
+                                        )
                                     }
                                 }
                             }
@@ -817,6 +889,7 @@ fun BalanceScreen(
                                 title = atlasText("À recevoir", "Receivables", "مستحقات القبض"),
                                 amount = bucket?.totalOutstanding ?: 0.0,
                                 currency = state.finance?.currency ?: "MAD",
+                                accent = Atlas.palette.chartReceivable,
                                 subtitle = atlasText("${bucket?.count ?: 0} document(s)", "${bucket?.count ?: 0} document(s)", "${bucket?.count ?: 0} مستند"),
                                 secondaryAmount = atlasText(
                                     "En retard · ${formatMoney(bucket?.totalOverdue ?: 0.0, state.finance?.currency ?: "MAD")}",
@@ -839,6 +912,7 @@ fun BalanceScreen(
                                 title = atlasText("À payer", "Payables", "مستحقات الدفع"),
                                 amount = payables?.totalOutstanding ?: 0.0,
                                 currency = state.finance?.currency ?: "MAD",
+                                accent = Atlas.palette.chartPayable,
                                 subtitle = atlasText("${payables?.count ?: 0} document(s)", "${payables?.count ?: 0} document(s)", "${payables?.count ?: 0} مستند"),
                                 secondaryAmount = atlasText(
                                     "En retard · ${formatMoney(payables?.totalOverdue ?: 0.0, state.finance?.currency ?: "MAD")}",
@@ -850,13 +924,14 @@ fun BalanceScreen(
                         val payableDocuments = payables?.documents.orEmpty()
                         if (payableDocuments.isEmpty()) item(key = "no-payables") { EmptyPanel(atlasText("Aucune dette fournisseur ouverte pour cette période.", "No open supplier payables for this period.", "لا توجد مستحقات مفتوحة للموردين لهذه الفترة.")) }
                         else items(payableDocuments, key = { "payable-${it.id}" }) { document ->
-                            ReceivableCard(document, state.finance?.currency ?: "MAD")
+                            ReceivableCard(document, state.finance?.currency ?: "MAD", payable = true)
                         }
                         item(key = "payroll-due") {
                             SummaryAmountCard(
                                 title = atlasText("Paie encore due", "Payroll still due", "رواتب لا تزال مستحقة"),
                                 amount = state.finance?.payroll?.totalDue ?: 0.0,
                                 currency = state.finance?.currency ?: "MAD",
+                                accent = Atlas.palette.chartPayable,
                                 subtitle = atlasText("${state.finance?.payroll?.employees ?: 0} employé(s) concernés", "${state.finance?.payroll?.employees ?: 0} employees", "${state.finance?.payroll?.employees ?: 0} موظف"),
                                 icon = Icons.Outlined.AccountBalanceWallet,
                             )
@@ -925,14 +1000,28 @@ private fun MonthSelector(
         ?.takeIf { it in availablePeriods }
         ?: availablePeriods.first()
     val monthsInSelectedYear = availablePeriods.filter { it.year == current.year }
+    val selectedPeriodIndex = availablePeriods.indexOf(current).coerceAtLeast(0)
+    val previousPeriod = availablePeriods.getOrNull(selectedPeriodIndex + 1)
+    val nextPeriod = availablePeriods.getOrNull(selectedPeriodIndex - 1)
     var monthMenuExpanded by remember { mutableStateOf(false) }
     var yearMenuExpanded by remember { mutableStateOf(false) }
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        IconButton(
+            onClick = { previousPeriod?.let { onSelect(it.toString()) } },
+            enabled = previousPeriod != null,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = atlasText("Mois précédent", "Previous month", "الشهر السابق"),
+                modifier = Modifier.size(20.dp),
+            )
+        }
         Box(Modifier.weight(1f)) {
             FilledTonalButton(
                 onClick = { monthMenuExpanded = true },
@@ -983,6 +1072,17 @@ private fun MonthSelector(
                 }
             }
         }
+        IconButton(
+            onClick = { nextPeriod?.let { onSelect(it.toString()) } },
+            enabled = nextPeriod != null,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = atlasText("Mois suivant", "Next month", "الشهر التالي"),
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -995,42 +1095,80 @@ private fun monthsInYearFor(periods: List<YearMonth>, year: Int): List<YearMonth
     periods.filter { it.year == year }
 
 @Composable
+private fun bankBalanceAccent(balance: Double): Color =
+    if (balance < 0.0) Atlas.palette.chartExpense else Atlas.palette.chartSales
+
+@Composable
 private fun BalanceClosingCard(closing: Double, currency: String, modifier: Modifier = Modifier) {
-    val accent = Atlas.palette.chartSales
+    val accent = bankBalanceAccent(closing)
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), border = BorderStroke(1.dp, accent.copy(alpha = 0.42f))) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, tint = accent)
                 Spacer(Modifier.width(8.dp))
-                Text(atlasText("SOLDE DE CLÔTURE", "CLOSING BALANCE", "الرصيد الختامي"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(
+                    atlasText("Solde de clôture", "Closing balance", "الرصيد الختامي"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
             }
-            FinanceAmountBadge(
+            Text(
                 text = formatMoney(closing, currency),
-                tint = accent,
-                prominent = true,
+                style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Clip,
             )
-            Text(atlasText("Après les mouvements comptabilisés"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f))
+            Text(
+                atlasText("Après les mouvements comptabilisés"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+            )
         }
     }
 }
 
 @Composable
-private fun BalanceSummary(opening: Double, closing: Double, income: Double, outflows: Double, currency: String, compact: Boolean) {
-    if (compact) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BalanceClosingCard(closing, currency, Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SummaryAmountCard(atlasText("Ouverture", "Opening", "الافتتاحي"), opening, currency, icon = Icons.Outlined.AccountBalanceWallet, accent = Atlas.palette.chartSales, modifier = Modifier.weight(1f))
-                SummaryAmountCard(atlasText("Entrées", "Income", "الإيرادات"), income, currency, icon = Icons.Outlined.ArrowDownward, accent = Atlas.palette.chartIncome, modifier = Modifier.weight(1f))
+private fun BalanceSummary(
+    opening: Double,
+    closing: Double,
+    income: Double,
+    outflows: Double,
+    currency: String,
+    layout: BalanceSummaryLayout,
+) {
+    when (layout) {
+        BalanceSummaryLayout.PHONE -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BalanceClosingCard(closing, currency, Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryAmountCard(atlasText("Ouverture", "Opening", "الافتتاحي"), opening, currency, icon = Icons.Outlined.AccountBalanceWallet, accent = bankBalanceAccent(opening), modifier = Modifier.weight(1f))
+                    SummaryAmountCard(atlasText("Entrées", "Income", "الإيرادات"), income, currency, icon = Icons.Outlined.ArrowDownward, accent = Atlas.palette.chartIncome, modifier = Modifier.weight(1f))
+                }
+                SummaryAmountCard(atlasText("Sorties payées", "Paid expenses", "المصروفات المدفوعة"), outflows, currency, icon = Icons.Outlined.ArrowUpward, accent = Atlas.palette.chartExpense, modifier = Modifier.fillMaxWidth())
             }
-            SummaryAmountCard(atlasText("Sorties payées", "Paid expenses", "المصروفات المدفوعة"), outflows, currency, icon = Icons.Outlined.ArrowUpward, accent = Atlas.palette.chartExpense, modifier = Modifier.fillMaxWidth())
         }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BalanceClosingCard(closing, currency, Modifier.weight(1.25f))
-            SummaryAmountCard(atlasText("Ouverture", "Opening", "الافتتاحي"), opening, currency, icon = Icons.Outlined.AccountBalanceWallet, accent = Atlas.palette.chartSales, modifier = Modifier.weight(1f))
-            SummaryAmountCard(atlasText("Entrées", "Income", "الإيرادات"), income, currency, icon = Icons.Outlined.ArrowDownward, accent = Atlas.palette.chartIncome, modifier = Modifier.weight(1f))
-            SummaryAmountCard(atlasText("Sorties payées", "Paid expenses", "المصروفات المدفوعة"), outflows, currency, icon = Icons.Outlined.ArrowUpward, accent = Atlas.palette.chartExpense, modifier = Modifier.weight(1f))
+        BalanceSummaryLayout.TABLET -> {
+            // Give the closing balance a full-width primary position on portrait/narrow tablets;
+            // the static tablet page heading replaces the phone's floating top bar.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BalanceClosingCard(closing, currency, Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryAmountCard(atlasText("Ouverture", "Opening", "الافتتاحي"), opening, currency, icon = Icons.Outlined.AccountBalanceWallet, accent = bankBalanceAccent(opening), modifier = Modifier.weight(1f))
+                    SummaryAmountCard(atlasText("Entrées", "Income", "الإيرادات"), income, currency, icon = Icons.Outlined.ArrowDownward, accent = Atlas.palette.chartIncome, modifier = Modifier.weight(1f))
+                    SummaryAmountCard(atlasText("Sorties payées", "Paid expenses", "المصروفات المدفوعة"), outflows, currency, icon = Icons.Outlined.ArrowUpward, accent = Atlas.palette.chartExpense, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        BalanceSummaryLayout.WIDE -> {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BalanceClosingCard(closing, currency, Modifier.weight(1.25f))
+                SummaryAmountCard(atlasText("Ouverture", "Opening", "الافتتاحي"), opening, currency, icon = Icons.Outlined.AccountBalanceWallet, accent = bankBalanceAccent(opening), modifier = Modifier.weight(1f))
+                SummaryAmountCard(atlasText("Entrées", "Income", "الإيرادات"), income, currency, icon = Icons.Outlined.ArrowDownward, accent = Atlas.palette.chartIncome, modifier = Modifier.weight(1f))
+                SummaryAmountCard(atlasText("Sorties payées", "Paid expenses", "المصروفات المدفوعة"), outflows, currency, icon = Icons.Outlined.ArrowUpward, accent = Atlas.palette.chartExpense, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1057,11 +1195,14 @@ private fun SummaryAmountCard(
                 if (icon != null) Spacer(Modifier.width(6.dp))
                 Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FinanceAmountBadge(
+            Text(
                 text = formatMoney(amount, currency),
-                tint = accent,
-                prominent = true,
-                allowTwoLines = true,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 2,
+                overflow = TextOverflow.Clip,
             )
             if (secondaryAmount != null) {
                 FinanceAmountBadge(
@@ -1127,13 +1268,13 @@ private fun CashAccountCard(title: String, incoming: Double, outgoing: Double, c
             Text(title.uppercase(atlasLocale()), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FinanceAmountBadge(
                 text = atlasText("Entrées  +${formatMoney(incoming, currency)}", "Incoming  +${formatMoney(incoming, currency)}", "الوارد  +${formatMoney(incoming, currency)}"),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = Atlas.palette.chartIncome,
                 modifier = Modifier.fillMaxWidth(),
                 allowTwoLines = true,
             )
             FinanceAmountBadge(
                 text = atlasText("Sorties  −${formatMoney(outgoing, currency)}", "Outgoing  −${formatMoney(outgoing, currency)}", "الصادر  −${formatMoney(outgoing, currency)}"),
-                tint = MaterialTheme.colorScheme.error,
+                tint = Atlas.palette.chartExpense,
                 modifier = Modifier.fillMaxWidth(),
                 allowTwoLines = true,
             )
@@ -1144,7 +1285,7 @@ private fun CashAccountCard(title: String, incoming: Double, outgoing: Double, c
                     "Net  ${if (net >= 0.0) "+" else "−"}${formatMoney(kotlin.math.abs(net), currency)}",
                     "الصافي  ${if (net >= 0.0) "+" else "−"}${formatMoney(kotlin.math.abs(net), currency)}",
                 ),
-                tint = if (net >= 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                tint = if (net >= 0.0) Atlas.palette.chartIncome else Atlas.palette.chartExpense,
                 modifier = Modifier.fillMaxWidth(),
                 prominent = true,
                 allowTwoLines = true,
@@ -1160,7 +1301,7 @@ private fun OwnerMovementCard(title: String, amount: Double, count: Int, positiv
             Text(title.uppercase(atlasLocale()), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FinanceAmountBadge(
                 text = "${if (positive) "+" else "−"}${formatMoney(amount, currency)}",
-                tint = if (positive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                tint = if (positive) Atlas.palette.chartIncome else Atlas.palette.chartExpense,
                 prominent = true,
             )
             Text(
@@ -1179,7 +1320,7 @@ private fun OwnerMovementCard(title: String, amount: Double, count: Int, positiv
 @Composable
 private fun FinanceFlowCard(
     title: String,
-    rows: List<Pair<String, Double>>,
+    rows: List<Triple<String, Double, Color>>,
     currency: String,
     modifier: Modifier = Modifier,
 ) {
@@ -1187,7 +1328,7 @@ private fun FinanceFlowCard(
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = financeCardBorder()) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            rows.forEach { (label, amount) ->
+            rows.forEach { (label, amount, accent) ->
                 val target = if (largest > 0.0) (amount / largest).toFloat().coerceIn(0f, 1f) else 0f
                 val fraction by animateFloatAsState(targetValue = target, label = "flow-$label")
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1201,7 +1342,7 @@ private fun FinanceFlowCard(
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier.fillMaxWidth().height(6.dp),
-                        color = MaterialTheme.colorScheme.primary,
+                        color = accent,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     )
                 }
@@ -1212,7 +1353,7 @@ private fun FinanceFlowCard(
 
 @Composable
 private fun ReconciliationNotice(balanced: Boolean?, status: String, asOf: String) {
-    val color = if (balanced == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+    val color = if (balanced == true) Atlas.palette.chartIncome else Atlas.palette.chartExpense
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = financeCardBorder()) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
@@ -1253,22 +1394,55 @@ private fun StatementRowCard(
         "supplier" -> atlasText("Fournisseur", "Supplier", "المورد")
         else -> atlasText("Mouvement", "Transaction", "حركة")
     }
+    val isCredit = row.credit > 0.0
+    val amount = if (isCredit) "+${formatMoney(row.credit, currency)}" else "−${formatMoney(row.debit, currency)}"
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = financeCardBorder()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (row.label.isNotBlank()) atlasText(row.label) else kind, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("$kind · ${row.ref} · ${atlasShortDate(row.ts)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = if (canDelete) 4.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    if (row.label.isNotBlank()) atlasText(row.label) else kind,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "$kind · ${row.ref} · ${atlasShortDate(row.ts)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val amount = if (row.credit > 0.0) "+${formatMoney(row.credit, currency)}" else "−${formatMoney(row.debit, currency)}"
-                FinanceAmountBadge(
+            Column(
+                modifier = Modifier.widthIn(min = 92.dp, max = 156.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
                     text = amount,
-                    tint = if (row.credit > 0.0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = if (isCredit) Atlas.palette.chartIncome else Atlas.palette.chartExpense,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
                 )
-                FinanceAmountBadge(
-                    text = atlasText("Solde ${formatMoney(row.runningBalance, currency)}", "Balance ${formatMoney(row.runningBalance, currency)}", "الرصيد ${formatMoney(row.runningBalance, currency)}"),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(
+                    text = atlasText(
+                        "Solde ${formatMoney(row.runningBalance, currency)}",
+                        "Balance ${formatMoney(row.runningBalance, currency)}",
+                        "الرصيد ${formatMoney(row.runningBalance, currency)}",
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip,
                 )
             }
             if (canDelete) {
@@ -1282,7 +1456,9 @@ private fun StatementRowCard(
 }
 
 @Composable
-private fun ReceivableCard(document: FinanceOutstandingDocumentDto, currency: String) {
+private fun ReceivableCard(document: FinanceOutstandingDocumentDto, currency: String, payable: Boolean = false) {
+    val balanceAccent = if (payable) Atlas.palette.chartPayable else Atlas.palette.chartReceivable
+    val documentAccent = if (document.state.equals("overdue", ignoreCase = true)) Atlas.palette.chartExpense else balanceAccent
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = financeCardBorder()) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1292,7 +1468,7 @@ private fun ReceivableCard(document: FinanceOutstandingDocumentDto, currency: St
                     "open", "pending" -> atlasText("En attente", "Pending", "قيد الانتظار")
                     "paid", "closed", "completed" -> atlasText("Payé", "Paid", "مدفوع")
                     else -> atlasText(document.state)
-                }, style = MaterialTheme.typography.labelMedium, color = if (document.state == "overdue") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }, style = MaterialTheme.typography.labelMedium, color = documentAccent)
             }
             Text(
                 atlasText(
@@ -1306,7 +1482,7 @@ private fun ReceivableCard(document: FinanceOutstandingDocumentDto, currency: St
             HorizontalDivider(Modifier.padding(vertical = 3.dp))
             FinanceAmountBadge(
                 text = atlasText("Restant dû  ${formatMoney(document.remaining, currency)}", "Remaining due  ${formatMoney(document.remaining, currency)}", "المتبقي المستحق  ${formatMoney(document.remaining, currency)}"),
-                tint = if (document.state.equals("overdue", ignoreCase = true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                tint = documentAccent,
                 modifier = Modifier.fillMaxWidth(),
                 prominent = true,
                 allowTwoLines = true,
@@ -1333,7 +1509,7 @@ private fun FinanceReportMiniChart(finance: ma.etherealmber.atlascommerce.data.m
     val rows = listOf(
         Triple(atlasText("Entrées", "Income", "الإيرادات"), finance.salesReceived, Atlas.palette.chartIncome),
         Triple(atlasText("Sorties payées", "Paid out", "المصروفات المدفوعة"), paidOut, Atlas.palette.chartExpense),
-        Triple(atlasText("Solde de clôture", "Closing balance", "الرصيد الختامي"), finance.closingBalance, Atlas.palette.chartSales),
+        Triple(atlasText("Solde de clôture", "Closing balance", "الرصيد الختامي"), finance.closingBalance, bankBalanceAccent(finance.closingBalance)),
     )
     AtlasCard(padding = 14.dp) {
         Text(

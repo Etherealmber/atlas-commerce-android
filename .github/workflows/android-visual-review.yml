@@ -1,0 +1,88 @@
+name: Android visual review
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/src/main/**'
+      - 'app/src/androidTest/**'
+      - 'app/build.gradle.kts'
+      - 'gradle/**'
+      - 'scripts/build_android_visual_review.py'
+      - 'scripts/run_android_visual_review.sh'
+      - 'scripts/run_android_visual_review_ci.sh'
+      - '.github/workflows/android-visual-review.yml'
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: Atlas server with public demo access (defaults to the configured production demo)
+        required: false
+        type: string
+        default: https://stock.afmarbre.com
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-visual-review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture Android screens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      SCREENSHOT_SERVER_URL: ${{ github.event.inputs.server_url || vars.ATLAS_SCREENSHOT_SERVER_URL || 'https://stock.afmarbre.com' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Free unused runner toolchains for the emulator
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell
+          df -h / "$ANDROID_HOME"
+
+      - name: Grant emulator access to KVM
+        shell: bash
+        run: |
+          if [[ ! -e /dev/kvm ]]; then
+            echo '::error title=KVM unavailable::This runner has no /dev/kvm device for x86_64 emulator acceleration.'
+            exit 1
+          fi
+          sudo chmod a+rw /dev/kvm
+          ls -l /dev/kvm
+
+      - name: Capture phone and tablet screens
+        timeout-minutes: 50
+        shell: bash
+        run: bash scripts/run_android_visual_review_ci.sh
+
+      - name: Upload review gallery
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-visual-review-${{ github.run_number }}
+          path: ${{ runner.temp }}/atlas-android-visual-review/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Add review instructions to the run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### Android visual review'
+            echo
+            echo 'Download the **android-visual-review-${{ github.run_number }}** artifact, extract it, and open `index.html` to browse phone captures under gesture and three-button navigation alongside the tablet captures. The folder includes the original PNGs, instrumentation logs, UI progress, and emulator/build setup diagnostics.'
+          } >> "$GITHUB_STEP_SUMMARY"

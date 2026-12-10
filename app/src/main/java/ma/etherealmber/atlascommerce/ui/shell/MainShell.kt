@@ -25,6 +25,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
@@ -69,8 +71,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -91,6 +91,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,6 +102,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,10 +119,12 @@ import ma.etherealmber.atlascommerce.ui.components.AtlasAvatar
 import ma.etherealmber.atlascommerce.ui.components.AtlasSurpriseDialog
 import ma.etherealmber.atlascommerce.ui.components.nextSurprise
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingDockPadding
+import ma.etherealmber.atlascommerce.ui.components.atlasFloatingDockContentPaddingDp
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingTopBarPadding
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingTopBarExpanded
 import ma.etherealmber.atlascommerce.ui.components.TabletNavigationLayout
 import ma.etherealmber.atlascommerce.ui.theme.LocalAtlasDarkTheme
+import ma.etherealmber.atlascommerce.ui.components.AtlasMotion
 import ma.etherealmber.atlascommerce.ui.components.AtlasPageTransition
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
 import ma.etherealmber.atlascommerce.ui.components.AtlasTopBar
@@ -482,12 +486,13 @@ fun MainShell(
     val useRail = maxWidth >= TabletNavigationLayout.RAIL_BREAKPOINT_DP.dp
     val useDesktopSidebar = maxWidth >= 1000.dp
     val pageTarget = ShellPageTarget(tab = tab, isDataStorage = useRail && showDataCacheManagerDialog)
+    val motionEnabled = LocalAtlasAnimationsEnabled.current
     // A full drawer consumes too much of a medium-width window (especially split-screen).
     // Keep those windows on a compact rail; allow an expanded drawer from 840dp upward.
     val sidebarExpanded = maxWidth >= TabletNavigationLayout.EXPANDED_BREAKPOINT_DP.dp
     val sidebarWidth by animateDpAsState(
         targetValue = TabletNavigationLayout.sidebarWidthDp(maxWidth.value.toInt()).dp,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
+        animationSpec = AtlasMotion.navigation(motionEnabled),
         label = "atlas-sidebar-width",
     )
     if (showDataCacheManagerDialog && !useRail) {
@@ -510,7 +515,6 @@ fun MainShell(
     LaunchedEffect(showShellTopBar) {
         shellTopBarVisible = showShellTopBar
     }
-    val motionEnabled = LocalAtlasAnimationsEnabled.current
     val showBottomNavigation = !useRail && tab in FloatingDockTabs &&
         !productHistoryActive && !releaseHistorySubpageActive && !profileDetailActive
     val dockSelectedTab = roleTabs.firstOrNull { it.name == lastBottomTabName }
@@ -551,11 +555,7 @@ fun MainShell(
     }
     val floatingBarWidth by animateDpAsState(
         targetValue = maxWidth,
-        animationSpec = if (motionEnabled) {
-            spring(dampingRatio = 0.86f, stiffness = 360f)
-        } else {
-            tween(0)
-        },
+        animationSpec = AtlasMotion.navigation(motionEnabled),
         label = "floating-bottom-bar-width",
     )
     Scaffold(
@@ -568,18 +568,18 @@ fun MainShell(
                 visible = shellTopBarVisible && !profileDetailActive,
                 modifier = Modifier.graphicsLayer { clip = false },
                 enter = if (motionEnabled && !useRail) {
-                    fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    fadeIn(AtlasMotion.effects(motionEnabled, durationMillis = 200)) +
                         slideInVertically(
-                            animationSpec = tween(260, easing = FastOutSlowInEasing),
+                            animationSpec = AtlasMotion.navigation(motionEnabled),
                             initialOffsetY = { height -> -height / 4 },
-                        ) + scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.98f)
+                        ) + scaleIn(AtlasMotion.effects(motionEnabled, durationMillis = 200), initialScale = 0.98f)
                 } else EnterTransition.None,
                 exit = if (motionEnabled && !useRail && !profileDetailActive) {
-                    fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                    fadeOut(AtlasMotion.effects(motionEnabled, durationMillis = 140)) +
                         slideOutVertically(
-                            animationSpec = tween(180, easing = FastOutSlowInEasing),
+                            animationSpec = AtlasMotion.navigation(motionEnabled),
                             targetOffsetY = { height -> -height / 5 },
-                        ) + scaleOut(tween(150, easing = FastOutSlowInEasing), targetScale = 0.98f)
+                        ) + scaleOut(AtlasMotion.effects(motionEnabled, durationMillis = 140), targetScale = 0.98f)
                 } else ExitTransition.None,
             ) {
                 Box(
@@ -608,27 +608,27 @@ fun MainShell(
                         shadowElevation = if (useRail) 0.dp else 8.dp,
                     ) {
                         AnimatedContent(
-                            targetState = shellTopBarExpanded,
+                            targetState = shellTopBarExpanded to tab,
                             transitionSpec = {
                                 val contentTransform = if (motionEnabled && !useRail) {
-                                    (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                                        scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f)) togetherWith
-                                        (fadeOut(tween(130, easing = FastOutSlowInEasing)) +
-                                            scaleOut(tween(150, easing = FastOutSlowInEasing), targetScale = 0.96f))
+                                    (fadeIn(AtlasMotion.effects(motionEnabled, durationMillis = 160)) +
+                                        scaleIn(AtlasMotion.effects(motionEnabled, durationMillis = 200), initialScale = 0.94f)) togetherWith
+                                        (fadeOut(AtlasMotion.effects(motionEnabled, durationMillis = 120)) +
+                                            scaleOut(AtlasMotion.effects(motionEnabled, durationMillis = 140), targetScale = 0.96f))
                                 } else {
                                     EnterTransition.None togetherWith ExitTransition.None
                                 }
                                 contentTransform.using(if (motionEnabled) SizeTransform(clip = false) else null)
                             },
                             label = "floating-top-bar-content",
-                        ) { expanded ->
+                        ) { (expanded, currentTab) ->
                             if (expanded) {
                                 AtlasTopBar(
-                                    title = if (!useRail || tab in setOf(MainTab.AGENT, MainTab.SCAN, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS)) tab.localizedLabel() else "",
+                                    title = if (!useRail || currentTab in setOf(MainTab.AGENT, MainTab.SCAN, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS)) currentTab.localizedLabel() else "",
                                     subtitle = null,
                                     windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
                                     containerColor = Color.Transparent,
-                                    titleLeading = if (tab == MainTab.AGENT && !useRail) {
+                                    titleLeading = if (currentTab == MainTab.AGENT && !useRail) {
                                         {
                                             AtlasAgentSurpriseMascot(
                                                 modifier = Modifier.size(30.dp),
@@ -641,7 +641,7 @@ fun MainShell(
                                             )
                                         }
                                     } else null,
-                                    onBack = if (useRail) null else when (tab) {
+                                    onBack = if (useRail) null else when (currentTab) {
                                         MainTab.SETTINGS -> ({ setTabName(MainTab.PROFILE.name) })
                                         MainTab.PROFILE, MainTab.AGENT, MainTab.SALE, MainTab.NOTIFICATIONS, MainTab.CLIENTS -> ({ setTabName(lastBottomTabName) })
                                         else -> null
@@ -667,14 +667,14 @@ fun MainShell(
                                             )
                                             Spacer(Modifier.width(4.dp))
                                         }
-                                        if (isForeground && !useRail && tab != MainTab.AGENT && tab != MainTab.SCAN) {
+                                        if (isForeground && !useRail && currentTab != MainTab.AGENT && currentTab != MainTab.SCAN) {
                                             UpdateMiniProgressBall(
                                                 state = updateState,
                                                 onClick = onShowUpdateProgress,
                                             )
                                         }
-                                        if (hasHiddenUpdate && isForeground && tab != MainTab.SCAN) Spacer(Modifier.width(6.dp))
-                                        if (!useRail && tab !in BackStackTabs && tab != MainTab.SCAN) {
+                                        if (hasHiddenUpdate && isForeground && currentTab != MainTab.SCAN) Spacer(Modifier.width(6.dp))
+                                        if (!useRail && currentTab !in BackStackTabs && currentTab != MainTab.SCAN) {
                                             IconButton(
                                                 onClick = { switchTab(MainTab.AGENT) },
                                                 modifier = Modifier.semantics {
@@ -689,36 +689,18 @@ fun MainShell(
                                                 )
                                             }
                                         }
-                                        if (tab == MainTab.AGENT && !useRail) {
-                                            IconButton(onClick = { agentHistoryRequested = true }) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.History,
-                                                    contentDescription = atlasText("Historique", "Conversation history", "سجل المحادثات"),
-                                                )
-                                            }
-                                            IconButton(onClick = { agentViewModel?.startNewConversation() }) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.AddComment,
-                                                    contentDescription = atlasText("Nouvelle discussion", "New conversation", "محادثة جديدة"),
-                                                )
-                                            }
-                                            IconButton(onClick = refreshAgentContext) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Refresh,
-                                                    contentDescription = atlasText("Actualiser le contexte", "Refresh context", "تحديث السياق"),
-                                                )
-                                            }
-                                            IconButton(onClick = {
-                                                showAgentQuotaDialog = true
-                                                refreshAgentPolicy()
-                                            }) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.HourglassBottom,
-                                                    contentDescription = atlasText("Quota IA", "AI quota", "حصة الذكاء الاصطناعي"),
-                                                )
-                                            }
+                                        if (currentTab == MainTab.AGENT && !useRail) {
+                                            AgentTopBarActionsMenu(
+                                                onHistory = { agentHistoryRequested = true },
+                                                onNewConversation = { agentViewModel?.startNewConversation() },
+                                                onRefreshContext = refreshAgentContext,
+                                                onOpenQuota = {
+                                                    showAgentQuotaDialog = true
+                                                    refreshAgentPolicy()
+                                                },
+                                            )
                                         }
-                                        when (tab) {
+                                        when (currentTab) {
                                             MainTab.AGENT, MainTab.SALE -> Unit
 
                                             MainTab.SCAN -> {
@@ -849,8 +831,8 @@ fun MainShell(
                                     is UpdateState.Error -> updateState.info != null
                                     else -> false
                                 }
-                                val showCompactUpdate = isForeground && compactUpdateVisible && tab != MainTab.SCAN
-                                val showCompactAccessories = tab == MainTab.AGENT || showCompactUpdate || user.isDemo
+                                val showCompactUpdate = isForeground && compactUpdateVisible && currentTab != MainTab.SCAN
+                                val showCompactAccessories = currentTab == MainTab.AGENT || showCompactUpdate || user.isDemo
                                 Row(
                                     modifier = Modifier
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -864,7 +846,7 @@ fun MainShell(
                                 ) {
                                     if (showCompactAccessories) {
                                         Box(Modifier.width(38.dp), contentAlignment = Alignment.CenterEnd) {
-                                            if (tab == MainTab.AGENT) {
+                                            if (currentTab == MainTab.AGENT) {
                                                 AtlasAgentSurpriseMascot(
                                                     modifier = Modifier.size(28.dp),
                                                     isTyping = agentState?.input?.isNotBlank() == true,
@@ -879,7 +861,7 @@ fun MainShell(
                                         Spacer(Modifier.width(4.dp))
                                     }
                                     Text(
-                                        text = tab.localizedLabel(),
+                                        text = currentTab.localizedLabel(),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -994,9 +976,13 @@ fun MainShell(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
         }
+        // Use the live system inset, which follows the user's active gesture or button navigation mode.
         val navigationInset = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
         CompositionLocalProvider(
-            LocalAtlasFloatingDockPadding provides if (showBottomNavigation) 116.dp + navigationInset else 0.dp,
+            LocalAtlasFloatingDockPadding provides atlasFloatingDockContentPaddingDp(
+                showBottomNavigation = showBottomNavigation,
+                navigationBarsInset = navigationInset,
+            ),
             LocalAtlasFloatingTopBarPadding provides if (!useRail && showShellTopBar && shellTopBarVisible) 76.dp else 0.dp,
             LocalAtlasFloatingTopBarExpanded provides shellTopBarExpanded,
         ) {
@@ -1185,26 +1171,26 @@ fun MainShell(
             visible = showBottomNavigation,
             modifier = Modifier.align(Alignment.BottomCenter).width(floatingBarWidth).graphicsLayer { clip = false },
             enter = if (motionEnabled) {
-                fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                fadeIn(AtlasMotion.effects(motionEnabled, durationMillis = 240)) +
                     slideInVertically(
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
+                        animationSpec = AtlasMotion.emphasis(motionEnabled),
                         initialOffsetY = { height -> height / 2 },
                     ) +
                     scaleIn(
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+                        animationSpec = AtlasMotion.emphasis(motionEnabled),
                         initialScale = 0.94f,
                     )
             } else {
                 EnterTransition.None
             },
             exit = if (motionEnabled) {
-                fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                fadeOut(AtlasMotion.effects(motionEnabled, durationMillis = 140)) +
                     slideOutVertically(
-                        animationSpec = tween(190, easing = FastOutSlowInEasing),
+                        animationSpec = AtlasMotion.effects(motionEnabled, durationMillis = 180),
                         targetOffsetY = { height -> height },
                     ) +
                     scaleOut(
-                        animationSpec = tween(170, easing = FastOutSlowInEasing),
+                        animationSpec = AtlasMotion.effects(motionEnabled, durationMillis = 160),
                         targetScale = 0.97f,
                     )
             } else {
@@ -1285,18 +1271,15 @@ private fun AtlasAgentSurpriseMascot(
 }
 
 @Composable
-private fun AtlasFloatingBottomBar(
+internal fun AtlasFloatingBottomBar(
     tabs: List<MainTab>,
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val centerTab = tabs.firstOrNull { it == MainTab.SCAN } ?: tabs.getOrNull(tabs.size / 2)
-    val centerIndex = centerTab?.let(tabs::indexOf) ?: -1
-    val leftTabs = if (centerIndex >= 0) tabs.take(centerIndex) else tabs
-    val rightTabs = if (centerIndex >= 0) tabs.drop(centerIndex + 1) else emptyList()
     val barColor = MaterialTheme.colorScheme.surface
     val motionEnabled = LocalAtlasAnimationsEnabled.current
+    val layoutDirection = LocalLayoutDirection.current
 
     BoxWithConstraints(
         modifier = modifier
@@ -1306,8 +1289,29 @@ private fun AtlasFloatingBottomBar(
             .height(100.dp)
             .graphicsLayer { clip = false },
     ) {
-        val compactWidth = maxWidth < 360.dp
+        val compactWidth = maxWidth < 420.dp
         val dockWidth = if (maxWidth >= 680.dp) 640.dp else maxWidth
+        val sidePadding = if (compactWidth) 4.dp else 8.dp
+        val tabSpacing = if (compactWidth) 1.dp else 4.dp
+        val tabCount = tabs.size.coerceAtLeast(1)
+        val tabGaps = tabSpacing * (tabs.size - 1).coerceAtLeast(0).toFloat()
+        val tabSlotWidth = (dockWidth - sidePadding * 2 - tabGaps).coerceAtLeast(0.dp) / tabCount
+        val selectedIndex = tabs.indexOf(selected)
+        val selectedBubbleVisible = selectedIndex in tabs.indices
+        val visualIndex = if (layoutDirection == LayoutDirection.Ltr) selectedIndex else tabs.lastIndex - selectedIndex
+        val bubbleTargetOffset = if (selectedBubbleVisible) {
+            -dockWidth / 2f + sidePadding +
+                (tabSlotWidth + tabSpacing) * visualIndex.toFloat() + tabSlotWidth / 2f
+        } else {
+            0.dp
+        }
+        val bubbleOffset by animateDpAsState(
+            targetValue = bubbleTargetOffset,
+            animationSpec = AtlasMotion.navigation(motionEnabled),
+            label = "nav-selection-bubble-position",
+        )
+        val bubbleSize = if (compactWidth) 46.dp else 50.dp
+
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter).width(dockWidth).height(64.dp),
             shape = RoundedCornerShape(26.dp),
@@ -1317,80 +1321,46 @@ private fun AtlasFloatingBottomBar(
             shadowElevation = 8.dp,
         ) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = if (compactWidth) 2.dp else 6.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = sidePadding, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(tabSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    leftTabs.forEach { item ->
-                        FloatingBottomBarItem(item, selected == item, motionEnabled, compactWidth, Modifier.weight(1f)) { onSelect(item) }
-                    }
-                }
-                if (centerTab != null) Spacer(Modifier.width(if (compactWidth) 52.dp else 64.dp))
-                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    rightTabs.forEach { item ->
-                        FloatingBottomBarItem(item, selected == item, motionEnabled, compactWidth, Modifier.weight(1f)) { onSelect(item) }
-                    }
+                tabs.forEach { item ->
+                    FloatingBottomBarItem(
+                        item = item,
+                        selected = selected == item,
+                        motionEnabled = motionEnabled,
+                        compactWidth = compactWidth,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelect(item) },
+                    )
                 }
             }
         }
 
-        if (centerTab != null) {
-            val fabScale by animateFloatAsState(
-                targetValue = if (!motionEnabled || selected == centerTab) 1f else 0.96f,
-                animationSpec = if (motionEnabled) spring(dampingRatio = 0.68f, stiffness = 520f) else tween(0),
-                label = "nav-fab-${centerTab.name}",
-            )
-            val fabContainerColor by animateColorAsState(
-                targetValue = if (selected == centerTab) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                animationSpec = tween(if (motionEnabled) 220 else 0, easing = FastOutSlowInEasing),
-                label = "nav-fab-color-${centerTab.name}",
-            )
-            val fabContentColor by animateColorAsState(
-                targetValue = if (selected == centerTab) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                animationSpec = tween(if (motionEnabled) 220 else 0, easing = FastOutSlowInEasing),
-                label = "nav-fab-content-color-${centerTab.name}",
-            )
-            FloatingActionButton(
-                onClick = { onSelect(centerTab) },
+        if (selectedBubbleVisible) {
+            val selectedTab = tabs[selectedIndex]
+            Surface(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .size(if (compactWidth) 50.dp else 56.dp)
-                    .graphicsLayer {
-                        scaleX = if (motionEnabled) fabScale else 1f
-                        scaleY = if (motionEnabled) fabScale else 1f
-                    },
+                    .absoluteOffset(x = bubbleOffset, y = 22.dp)
+                    .size(bubbleSize)
+                    .testTag("floating-bottom-bar-selected-indicator"),
                 shape = CircleShape,
-                containerColor = fabContainerColor,
-                contentColor = fabContentColor,
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 6.dp,
-                    pressedElevation = 8.dp,
-                    focusedElevation = 7.dp,
-                    hoveredElevation = 7.dp,
-                ),
+                color = barColor,
+                contentColor = MaterialTheme.colorScheme.primary,
+                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                tonalElevation = 1.dp,
+                shadowElevation = 8.dp,
             ) {
-                Icon(centerTab.icon, contentDescription = centerTab.localizedLabel(), modifier = Modifier.size(28.dp))
-            }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .width(if (compactWidth) 52.dp else 64.dp)
-                    .height(64.dp)
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Box(Modifier.height(28.dp))
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = centerTab.localizedLabel(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 10.sp else MaterialTheme.typography.labelSmall.fontSize),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = selectedTab.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(if (compactWidth) 23.dp else 26.dp),
+                    )
+                }
             }
         }
     }
@@ -1407,72 +1377,47 @@ private fun FloatingBottomBarItem(
 ) {
     val tint by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = androidx.compose.animation.core.tween(if (motionEnabled) 180 else 0),
+        animationSpec = AtlasMotion.effects(motionEnabled, durationMillis = 180),
         label = "nav-tint-${item.name}",
     )
     val iconScale by animateFloatAsState(
-        targetValue = if (selected && motionEnabled) 1.12f else 1f,
-        animationSpec = if (motionEnabled) spring(dampingRatio = 0.62f, stiffness = 520f) else tween(0),
+        targetValue = if (selected && motionEnabled) 1.06f else 1f,
+        animationSpec = AtlasMotion.interaction(motionEnabled),
         label = "nav-icon-scale-${item.name}",
-    )
-    val iconOffset by animateDpAsState(
-        targetValue = if (selected && motionEnabled) (-2).dp else 0.dp,
-        animationSpec = if (motionEnabled) spring(dampingRatio = 0.72f, stiffness = 520f) else tween(0),
-        label = "nav-icon-offset-${item.name}",
     )
     val interactionSource = remember(item) { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && motionEnabled) 0.9f else 1f,
-        animationSpec = if (motionEnabled) spring(dampingRatio = 0.66f, stiffness = 620f) else tween(0),
+        targetValue = if (pressed && motionEnabled) 0.94f else 1f,
+        animationSpec = AtlasMotion.interaction(motionEnabled),
         label = "nav-icon-press-${item.name}",
     )
-    val pillScale by animateFloatAsState(
-        targetValue = if (selected && motionEnabled) 1f else 0.94f,
-        animationSpec = if (motionEnabled) spring(dampingRatio = 0.76f, stiffness = 480f) else tween(0),
-        label = "nav-pill-scale-${item.name}",
-    )
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(18.dp))
-            .semantics { this.selected = selected }
-            .clickable(interactionSource = interactionSource, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = if (compactWidth) 1.dp else 2.dp, vertical = 6.dp),
+            .padding(horizontal = if (compactWidth) 1.dp else 3.dp, vertical = 4.dp)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        val pillWidth by animateDpAsState(
-            targetValue = if (selected) maxWidth else 0.dp,
-            animationSpec = if (motionEnabled) spring(dampingRatio = 0.78f, stiffness = 440f) else tween(0),
-            label = "nav-selected-pill-${item.name}",
-        )
-        val pillHeight by animateDpAsState(
-            targetValue = if (selected) 48.dp else 0.dp,
-            animationSpec = if (motionEnabled) spring(dampingRatio = 0.78f, stiffness = 480f) else tween(0),
-            label = "nav-selected-pill-height-${item.name}",
-        )
-        Surface(
-            modifier = Modifier
-                .width(pillWidth)
-                .height(pillHeight)
-                .graphicsLayer { scaleX = pillScale; scaleY = pillScale },
-            shape = RoundedCornerShape(17.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            tonalElevation = if (selected) 1.dp else 0.dp,
-        ) {}
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.height(28.dp)) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.height(26.dp)) {
                 Icon(
                     item.icon,
                     contentDescription = null,
                     tint = tint,
                     modifier = Modifier
-                        .offset(y = iconOffset)
-                        .size(26.dp)
+                        .size(if (compactWidth) 22.dp else 24.dp)
                         .graphicsLayer {
+                            alpha = if (selected) 0f else 1f
                             scaleX = (if (motionEnabled) iconScale else 1f) * pressScale
                             scaleY = (if (motionEnabled) iconScale else 1f) * pressScale
                         },
@@ -1481,7 +1426,7 @@ private fun FloatingBottomBarItem(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = item.localizedLabel(),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 10.sp else MaterialTheme.typography.labelSmall.fontSize),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = if (compactWidth) 10.sp else 11.sp),
                 color = tint,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
@@ -1506,10 +1451,49 @@ private fun AnimatedTabIcon(icon: ImageVector, label: String, selected: Boolean)
     )
 }
 
+@Composable
+private fun AgentTopBarActionsMenu(
+    onHistory: () -> Unit,
+    onNewConversation: () -> Unit,
+    onRefreshContext: () -> Unit,
+    onOpenQuota: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Outlined.MoreVert,
+                contentDescription = atlasText("Plus d’actions Atlas Agent", "More Atlas Agent actions", "المزيد من إجراءات مساعد Atlas"),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(atlasText("Historique", "Conversation history", "سجل المحادثات")) },
+                leadingIcon = { Icon(Icons.Outlined.History, contentDescription = null) },
+                onClick = { expanded = false; onHistory() },
+            )
+            DropdownMenuItem(
+                text = { Text(atlasText("Nouvelle discussion", "New conversation", "محادثة جديدة")) },
+                leadingIcon = { Icon(Icons.Outlined.AddComment, contentDescription = null) },
+                onClick = { expanded = false; onNewConversation() },
+            )
+            DropdownMenuItem(
+                text = { Text(atlasText("Actualiser le contexte", "Refresh context", "تحديث السياق")) },
+                leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
+                onClick = { expanded = false; onRefreshContext() },
+            )
+            DropdownMenuItem(
+                text = { Text(atlasText("Quota IA", "AI quota", "حصة الذكاء الاصطناعي")) },
+                leadingIcon = { Icon(Icons.Outlined.HourglassBottom, contentDescription = null) },
+                onClick = { expanded = false; onOpenQuota() },
+            )
+        }
+    }
+}
+
 /**
- * Compact small-arrow dropdown trigger positioned directly next to the Top Bar
- * Profile Avatar, housing Notifications (with unread badge count) and QR Login
- * and the permitted Vente quick action. Device pairing stays in Settings/Scan.
+ * Compact trigger positioned next to the Top Bar profile avatar, housing Notifications
+ * (with unread badge count), QR login, and permitted quick actions.
  */
 @Composable
 private fun TopBarQuickActionsMenu(
@@ -1526,6 +1510,7 @@ private fun TopBarQuickActionsMenu(
         label = "topBarArrowRotation",
     )
     val badgeText = if (notificationCount > 99) "99+" else notificationCount.toString()
+    val quickMenuDescription = atlasText("Menu rapide (Notifications et Vente)")
 
     Box(contentAlignment = Alignment.Center) {
         BadgedBox(
@@ -1537,22 +1522,29 @@ private fun TopBarQuickActionsMenu(
                 }
             },
         ) {
-            Surface(
+            IconButton(
                 onClick = { expanded = !expanded },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.semantics {
+                    contentDescription = quickMenuDescription
+                    role = Role.Button
+                },
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = atlasText("Menu rapide (Notifications et Vente)"),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .graphicsLayer { rotationZ = arrowRotation },
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer { rotationZ = arrowRotation },
+                        )
+                    }
                 }
             }
         }

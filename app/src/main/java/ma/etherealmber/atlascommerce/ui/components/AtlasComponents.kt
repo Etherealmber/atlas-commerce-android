@@ -338,7 +338,7 @@ fun AtlasCard(
         val pressed by interactionSource.collectIsPressedAsState()
         val scale by animateFloatAsState(
             targetValue = if (pressed && motionEnabled) 0.984f else 1f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 620f),
+            animationSpec = AtlasMotion.interaction(motionEnabled),
             label = "card_press_scale",
         )
         Surface(
@@ -506,7 +506,7 @@ fun AtlasButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && motionEnabled && enabled && !loading) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 650f),
+        animationSpec = AtlasMotion.interaction(motionEnabled),
         label = "btn_press_scale",
     )
     Button(
@@ -558,7 +558,7 @@ fun AtlasOutlinedButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && motionEnabled && enabled) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 650f),
+        animationSpec = AtlasMotion.interaction(motionEnabled),
         label = "outlined_btn_press_scale",
     )
     OutlinedButton(
@@ -606,6 +606,7 @@ fun AtlasTextField(
     onPasswordVisibilityChange: ((Boolean) -> Unit)? = null,
     inputTextColor: Color? = null,
     fieldContainerColor: Color? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     var revealed by remember { mutableStateOf(false) }
     val currentOnPasswordVisibilityChange by rememberUpdatedState(onPasswordVisibilityChange)
@@ -646,9 +647,7 @@ fun AtlasTextField(
     } else {
         { Icon(imageVector = leadingIcon, contentDescription = null) }
     }
-    val trailingContent: (@Composable () -> Unit)? = if (!isPassword) {
-        null
-    } else {
+    val trailingContent: (@Composable () -> Unit)? = if (isPassword) {
         {
             IconButton(onClick = {
                 revealed = !revealed
@@ -660,6 +659,8 @@ fun AtlasTextField(
                 )
             }
         }
+    } else {
+        trailingAction
     }
 
     OutlinedTextField(
@@ -1192,12 +1193,12 @@ fun AtlasEntrance(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(durationMillis = 240, easing = FastOutSlowInEasing)) +
+        enter = fadeIn(AtlasMotion.effects(enabled, durationMillis = 220)) +
             slideInVertically(
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f),
+                animationSpec = AtlasMotion.emphasis(enabled),
                 initialOffsetY = { pxOffset },
             ),
-        exit = fadeOut(tween(150)),
+        exit = fadeOut(AtlasMotion.effects(enabled, durationMillis = 140)),
     ) {
         content()
     }
@@ -1231,40 +1232,41 @@ fun <S> AtlasPageTransition(
                         // Keep wide tablet pages stationary while switching destinations. Sliding
                         // and scaling two full-width screens can expose clipped/overlapping content
                         // (especially nested LazyColumns) during the transition.
-                        fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(100, easing = FastOutSlowInEasing))
+                        fadeIn(AtlasMotion.effects(enabled, durationMillis = 160)) togetherWith
+                            fadeOut(AtlasMotion.effects(enabled, durationMillis = 100))
                     }
 
                     // Overlay / Settings pushed vertically
                     targetOrder >= 100 && initialOrder < 100 -> {
                         (
-                            fadeIn(tween(230, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(250, easing = FastOutSlowInEasing)) { it / 12 } +
-                                scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.97f)
+                            fadeIn(AtlasMotion.effects(enabled, durationMillis = 220)) +
+                                slideInVertically(AtlasMotion.navigation(enabled)) { it / 12 } +
+                                scaleIn(AtlasMotion.effects(enabled, durationMillis = 220), initialScale = 0.97f)
                             ) togetherWith (
-                            fadeOut(tween(180)) +
-                                scaleOut(tween(200), targetScale = 0.98f)
+                            fadeOut(AtlasMotion.effects(enabled, durationMillis = 160)) +
+                                scaleOut(AtlasMotion.effects(enabled, durationMillis = 180), targetScale = 0.98f)
                             )
                     }
 
                     // Overlay popped back down to main content
                     initialOrder >= 100 && targetOrder < 100 -> {
                         (
-                            fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                                scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.98f)
+                            fadeIn(AtlasMotion.effects(enabled, durationMillis = 210)) +
+                                scaleIn(AtlasMotion.effects(enabled, durationMillis = 210), initialScale = 0.98f)
                             ) togetherWith (
-                            fadeOut(tween(190)) +
-                                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 12 }
+                            fadeOut(AtlasMotion.effects(enabled, durationMillis = 170)) +
+                                slideOutVertically(AtlasMotion.navigation(enabled)) { it / 12 }
                             )
                     }
 
                     // Lateral tab switch right
-                    targetOrder > initialOrder -> horizontalSlideTransform(forward = true)
+                    targetOrder > initialOrder -> horizontalSlideTransform(forward = true, enabled = enabled)
 
                     // Lateral tab switch left
-                    targetOrder < initialOrder -> horizontalSlideTransform(forward = false)
+                    targetOrder < initialOrder -> horizontalSlideTransform(forward = false, enabled = enabled)
 
-                    else -> fadeIn(tween(200)) togetherWith fadeOut(tween(160))
+                    else -> fadeIn(AtlasMotion.effects(enabled, durationMillis = 190)) togetherWith
+                        fadeOut(AtlasMotion.effects(enabled, durationMillis = 150))
                 }
             }
         },
@@ -1273,16 +1275,16 @@ fun <S> AtlasPageTransition(
     }
 }
 
-private fun horizontalSlideTransform(forward: Boolean): ContentTransform {
+private fun horizontalSlideTransform(forward: Boolean, enabled: Boolean): ContentTransform {
     val direction = if (forward) 1 else -1
     return (
-        fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-            slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { fullWidth ->
+        fadeIn(AtlasMotion.effects(enabled, durationMillis = 210)) +
+            slideInHorizontally(AtlasMotion.navigation(enabled)) { fullWidth ->
                 direction * (fullWidth / 10)
             }
         ) togetherWith (
-        fadeOut(tween(170)) +
-            slideOutHorizontally(tween(210, easing = FastOutSlowInEasing)) { fullWidth ->
+        fadeOut(AtlasMotion.effects(enabled, durationMillis = 160)) +
+            slideOutHorizontally(AtlasMotion.navigation(enabled)) { fullWidth ->
                 -direction * (fullWidth / 12)
             }
         )

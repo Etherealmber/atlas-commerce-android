@@ -50,8 +50,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import ma.etherealmber.atlascommerce.ui.icons.AtlasIcons as Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -84,6 +86,7 @@ import ma.etherealmber.atlascommerce.ui.components.LocalAtlasAnimationsEnabled
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingDockPadding
 import ma.etherealmber.atlascommerce.ui.components.LocalAtlasFloatingTopBarPadding
 import ma.etherealmber.atlascommerce.ui.components.AtlasCard
+import ma.etherealmber.atlascommerce.ui.components.AtlasMotion
 import ma.etherealmber.atlascommerce.ui.components.AtlasPaginationControls
 import ma.etherealmber.atlascommerce.ui.components.AtlasChip
 import ma.etherealmber.atlascommerce.ui.components.AtlasEmptyState
@@ -161,11 +164,15 @@ fun ProductsScreen(
             if (!motionEnabled) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else if (targetState != null) {
-                (slideInHorizontally(animationSpec = tween(320)) { it } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(animationSpec = tween(250)) { -it / 5 } + fadeOut(tween(180)))
+                (slideInHorizontally(AtlasMotion.navigation(motionEnabled)) { it / 3 } +
+                    fadeIn(AtlasMotion.effects(motionEnabled, durationMillis = 210))) togetherWith
+                    (slideOutHorizontally(AtlasMotion.navigation(motionEnabled)) { -it / 5 } +
+                        fadeOut(AtlasMotion.effects(motionEnabled, durationMillis = 160)))
             } else {
-                (slideInHorizontally(animationSpec = tween(280)) { -it / 5 } + fadeIn(tween(220))) togetherWith
-                    (slideOutHorizontally(animationSpec = tween(320)) { it } + fadeOut(tween(180)))
+                (slideInHorizontally(AtlasMotion.navigation(motionEnabled)) { -it / 5 } +
+                    fadeIn(AtlasMotion.effects(motionEnabled, durationMillis = 210))) togetherWith
+                    (slideOutHorizontally(AtlasMotion.navigation(motionEnabled)) { it / 3 } +
+                        fadeOut(AtlasMotion.effects(motionEnabled, durationMillis = 160)))
             }
         },
         label = "product_catalog_push_navigation",
@@ -221,11 +228,28 @@ fun ProductsScreen(
                             placeholder = atlasText("Nom, SKU ou code-barres"),
                             leadingIcon = Icons.Outlined.Search,
                             imeAction = ImeAction.Search,
+                            trailingAction = if (state.query.isNotBlank()) {
+                                {
+                                    IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = atlasText("Effacer la recherche", "Clear search", "مسح البحث"),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            } else null,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { showCreateDialog = true }) {
-                                Icon(if (isAdmin) Icons.Outlined.Add else Icons.Outlined.Send, contentDescription = if (isAdmin) atlasText("Créer un produit") else atlasText("Demander un produit à l'Admin"))
+                            FilledTonalButton(
+                                onClick = { showCreateDialog = true },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                                shape = MaterialTheme.shapes.medium,
+                            ) {
+                                Icon(if (isAdmin) Icons.Outlined.Add else Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isAdmin) atlasText("Créer", "Create", "إنشاء") else atlasText("Demander", "Request", "طلب"), maxLines = 1)
                             }
                             IconButton(onClick = onOpenScan) { Icon(Icons.Outlined.QrCodeScanner, contentDescription = atlasText("Scanner un code-barres")) }
                             IconButton(onClick = refreshProducts) { Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser")) }
@@ -240,10 +264,27 @@ fun ProductsScreen(
                             placeholder = atlasText("Nom, SKU ou code-barres"),
                             leadingIcon = Icons.Outlined.Search,
                             imeAction = ImeAction.Search,
+                            trailingAction = if (state.query.isNotBlank()) {
+                                {
+                                    IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = atlasText("Effacer la recherche", "Clear search", "مسح البحث"),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            } else null,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = { showCreateDialog = true }) {
-                            Icon(if (isAdmin) Icons.Outlined.Add else Icons.Outlined.Send, contentDescription = if (isAdmin) atlasText("Créer un produit") else atlasText("Demander un produit à l'Admin"))
+                        FilledTonalButton(
+                            onClick = { showCreateDialog = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            Icon(if (isAdmin) Icons.Outlined.Add else Icons.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isAdmin) atlasText("Créer", "Create", "إنشاء") else atlasText("Demander", "Request", "طلب"), maxLines = 1)
                         }
                         IconButton(onClick = onOpenScan) { Icon(Icons.Outlined.QrCodeScanner, contentDescription = atlasText("Scanner un code-barres")) }
                         IconButton(onClick = refreshProducts) { Icon(Icons.Outlined.Refresh, contentDescription = atlasText("Actualiser")) }
@@ -327,18 +368,22 @@ fun ProductsScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    IconButton(onClick = { viewModel.setListLayout(false) }) {
+                    IconToggleButton(
+                        checked = !listLayout,
+                        onCheckedChange = { viewModel.setListLayout(false) },
+                    ) {
                         Icon(
                             Icons.Outlined.GridView,
                             contentDescription = atlasText("Affichage en grille", "Grid view", "عرض شبكي"),
-                            tint = if (!listLayout) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = { viewModel.setListLayout(true) }) {
+                    IconToggleButton(
+                        checked = listLayout,
+                        onCheckedChange = { viewModel.setListLayout(true) },
+                    ) {
                         Icon(
                             Icons.Outlined.ViewList,
                             contentDescription = atlasText("Affichage en liste", "List view", "عرض القائمة"),
-                            tint = if (listLayout) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

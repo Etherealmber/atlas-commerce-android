@@ -73,6 +73,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -857,19 +858,33 @@ fun AgentScreen(
                     }
                     if (!isTabletLayout && state.messages.isEmpty() && !state.loadingContext && !state.loadingThread && !quotaLocked) {
                         item(key = "agent_quick_controls") {
-                            AgentInlineActions(
-                                user = user,
-                                appViewModel = appViewModel,
-                                onSendPrompt = { prompt -> viewModel.sendPrompt(prompt, responseLanguage = selectedAppLanguage) },
-                                onNavigate = onNavigate,
-                                onOpenWorkStatus = {
-                                    showWorkStatusDialog = true
-                                    refreshAgentWorkStatus()
-                                },
-                                onOpenDeviceUnlock = { showDeviceUnlockDialog = true },
-                                onToast = onToast,
-                                allowAssistantPrompts = quickPromptsEnabled,
-                            )
+                            OutlinedButton(
+                                onClick = { showQuickActionsDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        atlasText("Actions rapides", "Quick actions", "إجراءات سريعة"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        atlasText("Profil, préférences et outils", "Profile, settings and tools", "الملف الشخصي والإعدادات والأدوات"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                     if (!isTabletLayout && state.messages.isEmpty() && !state.loadingContext && !state.loadingThread && !quotaLocked) {
