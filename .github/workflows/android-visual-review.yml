@@ -63,7 +63,7 @@ jobs:
           sudo chmod a+rw /dev/kvm
           ls -l /dev/kvm
 
-      - name: Capture all primary pages and Balance sections
+      - name: Capture phone and tablet screens
         timeout-minutes: 50
         shell: bash
         run: bash scripts/run_android_visual_review_ci.sh
@@ -84,5 +84,5 @@ jobs:
           {
             echo '### Android visual review'
             echo
-            echo 'Download the **android-visual-review-${{ github.run_number }}** artifact, extract it, and open `index.html` to browse the captured screens. The folder includes the original PNGs, instrumentation log, UI progress, and emulator/build setup diagnostics.'
+            echo 'Download the **android-visual-review-${{ github.run_number }}** artifact, extract it, and open `index.html` to browse the labeled phone and tablet captures. The folder includes the original PNGs, instrumentation logs, UI progress, and emulator/build setup diagnostics.'
           } >> "$GITHUB_STEP_SUMMARY"

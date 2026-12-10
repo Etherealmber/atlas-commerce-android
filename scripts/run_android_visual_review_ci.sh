@@ -42,6 +42,7 @@ fi
 export PATH="$SDKMANAGER_DIR:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
 mkdir -p "$OUTPUT_DIR" "$AVD_HOME"
+rm -rf "$OUTPUT_DIR/phone" "$OUTPUT_DIR/tablet"
 rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html \
     "$EMULATOR_LOG" "$CAPTURE_LOG" "$PROGRESS_LOG" "$SDK_LICENSE_LOG" \
     "$SDKMANAGER_LOG" "$AVDMANAGER_LOG" "$ADB_SETUP_LOG"
@@ -295,20 +296,53 @@ progress "Android emulator reached sys.boot_completed"
 
 run_device_setup "Dismissing the emulator keyguard" input keyevent 82 || exit $?
 
-progress "Starting APK build and Android UI capture"
-trap - ERR
-set +e
-bash scripts/run_android_visual_review.sh 2>&1 | tee "$CAPTURE_LOG"
-PIPE_STATUS=("${PIPESTATUS[@]}")
-set -e
-trap 'handle_unexpected_failure "$?"' ERR
-CAPTURE_STATUS="${PIPE_STATUS[0]}"
-TEE_STATUS="${PIPE_STATUS[1]}"
-if (( CAPTURE_STATUS == 0 && TEE_STATUS != 0 )); then
-    CAPTURE_STATUS="$TEE_STATUS"
+run_profile_capture() {
+    local profile="$1" profile_output="$OUTPUT_DIR/$1" status
+    progress "Building and capturing the Android $profile layout"
+    trap - ERR
+    set +e
+    ANDROID_VISUAL_REVIEW_DIR="$profile_output" \
+        ANDROID_VISUAL_REVIEW_GALLERY_DIR="$OUTPUT_DIR" \
+        ANDROID_VISUAL_REVIEW_PROFILE="$profile" \
+        bash scripts/run_android_visual_review.sh 2>&1 | tee -a "$CAPTURE_LOG"
+    PIPE_STATUS=("${PIPESTATUS[@]}")
+    set -e
+    trap 'handle_unexpected_failure "$?"' ERR
+
+    status="${PIPE_STATUS[0]}"
+    if (( status == 0 && PIPE_STATUS[1] != 0 )); then
+        status="${PIPE_STATUS[1]}"
+    fi
+    return "$status"
+}
+
+run_device_setup "Restoring the phone emulator display size" wm size reset
+run_device_setup "Restoring the phone emulator display density" wm density reset
+run_device_setup "Locking phone capture to portrait orientation" settings put system accelerometer_rotation 0
+run_device_setup "Selecting portrait orientation for phone capture" settings put system user_rotation 0
+if run_profile_capture phone; then
+    progress "Phone visual-review capture completed"
+else
+    CAPTURE_STATUS=$?
+    report_capture_failure
+    exit "$CAPTURE_STATUS"
 fi
 
-if (( CAPTURE_STATUS != 0 )); then
+run_device_setup "Locking tablet capture to a stable display orientation" settings put system accelerometer_rotation 0
+run_device_setup "Selecting stable display rotation for tablet capture" settings put system user_rotation 0
+run_device_setup "Setting tablet visual-review display size to 1280 by 800" wm size 1280x800
+run_device_setup "Setting tablet visual-review display density to 160 dpi" wm density 160
+if run_profile_capture tablet; then
+    progress "Tablet visual-review capture completed"
+else
+    CAPTURE_STATUS=$?
     report_capture_failure
+    exit "$CAPTURE_STATUS"
 fi
-exit "$CAPTURE_STATUS"
+
+run_device_setup "Restoring emulator display size after tablet capture" wm size reset
+run_device_setup "Restoring emulator display density after tablet capture" wm density reset
+run_device_setup "Restoring portrait orientation after tablet capture" settings put system user_rotation 0
+run_device_setup "Re-enabling automatic rotation after tablet capture" settings put system accelerometer_rotation 1
+progress "Phone and tablet visual-review gallery is ready"
+exit 0

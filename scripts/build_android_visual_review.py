@@ -23,20 +23,20 @@ def png_dimensions(path: Path) -> tuple[int, int] | None:
 
 
 def read_screenshots(directory: Path) -> list[dict[str, str]]:
-    manifest_path = directory / "capture-manifest.json"
     entries: list[dict[str, str]] = []
-    if manifest_path.is_file():
+    for manifest_path in sorted(directory.rglob("capture-manifest.json")):
+        capture_directory = manifest_path.parent
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             for item in manifest.get("screenshots", []):
                 file_name = str(item.get("file", ""))
                 if Path(file_name).name != file_name or not file_name.lower().endswith(".png"):
                     continue
-                image = directory / file_name
+                image = capture_directory / file_name
                 if image.is_file():
                     entries.append(
                         {
-                            "file": file_name,
+                            "file": image.relative_to(directory).as_posix(),
                             "title": str(item.get("title") or Path(file_name).stem.replace("-", " ").title()),
                             "section": str(item.get("section") or "Android app"),
                         }
@@ -45,11 +45,12 @@ def read_screenshots(directory: Path) -> list[dict[str, str]]:
             print(f"Warning: could not read {manifest_path.name}: {error}", file=sys.stderr)
 
     listed = {entry["file"] for entry in entries}
-    for image in sorted(directory.glob("*.png")):
-        if image.name not in listed:
+    for image in sorted(directory.rglob("*.png")):
+        relative_file = image.relative_to(directory).as_posix()
+        if relative_file not in listed:
             entries.append(
                 {
-                    "file": image.name,
+                    "file": relative_file,
                     "title": image.stem.replace("-", " ").title(),
                     "section": "Android app",
                 }
@@ -119,7 +120,7 @@ def build_gallery(directory: Path) -> Path:
 <body>
   <header>
     <h1>Atlas Commerce · Android visual review</h1>
-    <p>__COUNT__ screens captured from a clean emulator run. Select any image to open it full size; no app install is needed to review these screenshots.</p>
+    <p>__COUNT__ screens captured from clean emulator runs. Device layouts are labeled on each card; select any image to open it full size.</p>
   </header>
   <main><section class="grid" aria-label="Captured Android screens">
 __CARDS__

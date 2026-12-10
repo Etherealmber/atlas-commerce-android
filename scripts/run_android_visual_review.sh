@@ -6,11 +6,18 @@ APP_ID="ma.etherealmber.atlascommerce"
 TEST_CLASS="ma.etherealmber.atlascommerce.ui.screens.VisualReviewCaptureTest"
 SERVER_URL="${SCREENSHOT_SERVER_URL:-https://stock.afmarbre.com}"
 OUTPUT_DIR="${ANDROID_VISUAL_REVIEW_DIR:-${RUNNER_TEMP:-/tmp}/atlas-android-visual-review}"
+GALLERY_DIR="${ANDROID_VISUAL_REVIEW_GALLERY_DIR:-$OUTPUT_DIR}"
+CAPTURE_PROFILE="${ANDROID_VISUAL_REVIEW_PROFILE:-phone}"
 BUILD_LOG="$OUTPUT_DIR/gradle-build.log"
 BUILD_TIMEOUT_SECONDS="${ANDROID_VISUAL_REVIEW_BUILD_TIMEOUT_SECONDS:-900}"
 
+if [[ "$CAPTURE_PROFILE" != "phone" && "$CAPTURE_PROFILE" != "tablet" ]]; then
+  echo "Unsupported Android visual-review profile: $CAPTURE_PROFILE (expected phone or tablet)." >&2
+  exit 2
+fi
+
 cd "$ROOT"
-mkdir -p "$OUTPUT_DIR"
+mkdir -p "$OUTPUT_DIR" "$GALLERY_DIR"
 rm -f "$OUTPUT_DIR"/*.png "$OUTPUT_DIR"/capture-manifest.json "$OUTPUT_DIR"/index.html "$BUILD_LOG"
 
 set +e
@@ -71,6 +78,7 @@ set +e
 timeout --kill-after=30s "${INSTRUMENTATION_TIMEOUT_SECONDS}s" \
   adb shell am instrument -w -r \
   -e server_url "$SERVER_URL" \
+  -e capture_profile "$CAPTURE_PROFILE" \
   -e class "$TEST_CLASS" \
   "$TEST_PACKAGE/androidx.test.runner.AndroidJUnitRunner" >"$TEST_LOG" 2>&1
 TEST_STATUS=$?
@@ -101,7 +109,7 @@ if [[ -n "$CAPTURE_FILES" ]]; then
 fi
 
 if compgen -G "$OUTPUT_DIR/*.png" >/dev/null; then
-  python3 scripts/build_android_visual_review.py "$OUTPUT_DIR"
+  python3 scripts/build_android_visual_review.py "$GALLERY_DIR"
 else
   echo "No Android screenshots were captured; see instrumentation.log." >&2
   TEST_STATUS=1

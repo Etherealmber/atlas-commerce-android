@@ -35,6 +35,7 @@ import java.util.regex.Pattern
 class VisualReviewCaptureTest {
     private val pageWaitMs = 45_000L
     private val outputDirName = "atlas-visual-review"
+    private var captureProfile = "phone"
 
     @Test
     fun captureEveryPrimaryPageAndBalanceSection() {
@@ -47,6 +48,16 @@ class VisualReviewCaptureTest {
             ?.trim()
             ?.takeIf(String::isNotEmpty)
             ?: BuildConfig.DEFAULT_API_BASE
+        captureProfile = arguments.getString("capture_profile")?.trim()?.lowercase().orEmpty().ifBlank { "phone" }
+        check(captureProfile == "phone" || captureProfile == "tablet") {
+            "Unsupported visual-review capture profile: $captureProfile"
+        }
+        if (captureProfile == "tablet") {
+            assertTrue(
+                "Tablet capture requires an expanded landscape display (at least 840 dp at 160 dpi).",
+                device.displayWidth >= 840 && device.displayWidth > device.displayHeight,
+            )
+        }
         val preferences = AtlasPreferences(context)
         val outputDir = File(context.filesDir, outputDirName).apply {
             deleteRecursively()
@@ -101,7 +112,7 @@ class VisualReviewCaptureTest {
 
             // Main destinations available to an owner/admin demo account.
             clickDock(device, "Home", "Accueil", "الرئيسية")
-            assertScanTabInsideDock(device)
+            assertScanNavigationLayout(device)
             capture(device, outputDir, captured, "home", "Home", "Main navigation")
 
             clickDock(device, "Products", "Produits", "المنتجات")
@@ -110,6 +121,7 @@ class VisualReviewCaptureTest {
 
             clickDock(device, "Scan", "الماسح", "المسح")
             waitForAnyText("Scan", "Scanner", "المسح")
+            assertScanNavigationLayout(device)
             capture(device, outputDir, captured, "scan", "Scan", "Main navigation")
 
             clickDock(device, "Balance", "الرصيد")
@@ -199,6 +211,7 @@ class VisualReviewCaptureTest {
         val manifest = JSONObject()
             .put("capturedAt", Instant.now().toString())
             .put("device", android.os.Build.MODEL)
+            .put("profile", captureProfile)
             .put("width", device.displayWidth)
             .put("height", device.displayHeight)
             .put("screenshots", JSONArray(captured))
@@ -252,7 +265,35 @@ class VisualReviewCaptureTest {
     }
 
     private fun clickDock(device: UiDevice, vararg labels: String) {
+        if (captureProfile == "tablet") {
+            val navigationItem = findSidebarNavigationItem(device, *labels)
+            assertTrue("Could not locate ${labels.joinToString("/")} in the tablet navigation sidebar.", navigationItem != null)
+            checkNotNull(navigationItem).click()
+            device.waitForIdle()
+            return
+        }
         clickText(device, *labels, bottomMost = true, scrollIfNeeded = false)
+    }
+
+    private fun assertScanNavigationLayout(device: UiDevice) {
+        if (captureProfile == "tablet") {
+            val home = findSidebarNavigationItem(device, "Home", "Accueil")
+                ?.let { node -> visibleBoundsOnScreen(node, device) }
+            val scan = findSidebarNavigationItem(device, "Scan", "Scanner")
+                ?.let { node -> visibleBoundsOnScreen(node, device) }
+            assertTrue("Could not locate Home and Scan in the tablet navigation sidebar.", home != null && scan != null)
+            val homeBounds = requireNotNull(home)
+            val scanBounds = requireNotNull(scan)
+            val columnTolerance = (device.displayWidth / 30).coerceAtLeast(24)
+            assertTrue(
+                "Scan should be an ordinary item in the tablet navigation list, aligned with Home.",
+                kotlin.math.abs(scanBounds.left - homeBounds.left) <= columnTolerance &&
+                    scanBounds.top > homeBounds.bottom &&
+                    scanBounds.bottom < device.displayHeight * 4 / 5,
+            )
+            return
+        }
+        assertScanTabInsideDock(device)
     }
 
     private fun assertScanTabInsideDock(device: UiDevice) {
@@ -276,10 +317,29 @@ class VisualReviewCaptureTest {
     }
 
     private fun findHomeDock(device: UiDevice, labels: List<String>): UiObject2? =
-        labels.flatMap { label -> findObjectsSafely(device, By.text(label)) }
-            .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
-            .maxByOrNull { it.second.bottom }
+        if (captureProfile == "tablet") {
+            findSidebarNavigationItem(device, *labels.toTypedArray())
+        } else {
+            labels.flatMap { label -> findObjectsSafely(device, By.text(label)) }
+                .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { node to it } }
+                .maxByOrNull { it.second.bottom }
+                ?.first
+        }
+
+    private fun findSidebarNavigationItem(device: UiDevice, vararg labels: String): UiObject2? {
+        val candidates = labels.flatMap { label ->
+            findObjectsSafely(device, By.text(label))
+                .mapNotNull { node -> visibleBoundsOnScreen(node, device)?.let { Triple(node, it, label) } }
+        }
+        val isRightToLeft = candidates.any { (_, _, label) -> label.any { it in '\u0590'..'\u08FF' } }
+        val sideBand = (device.displayWidth * 0.32f).toInt().coerceAtMost(400)
+        return candidates
+            .filter { (_, bounds, _) ->
+                if (isRightToLeft) bounds.left >= device.displayWidth - sideBand else bounds.right <= sideBand
+            }
+            .minByOrNull { (_, bounds, _) -> if (isRightToLeft) -bounds.right else bounds.left }
             ?.first
+    }
 
     private fun waitForDemoHome(device: UiDevice, outputDir: File) {
         val homeLabels = listOf("Home", "Accueil", "الرئيسية")
@@ -591,9 +651,8 @@ class VisualReviewCaptureTest {
         runCatching { node.visibleBounds.takeIf { isOnScreen(it, device) } }.getOrNull()
 
     private fun isHomeTabVisible(device: UiDevice, homeLabels: List<String>, homeContentLabels: List<String>): Boolean {
-        // The selected Home label belongs to the floating bottom dock, not the top header. Require
-        // the actual dock label anywhere on screen together with unique Home dashboard content so
-        // another destination's always-visible, unselected Home dock item cannot match.
+        // Home stays in shell navigation (the bottom dock on phones, sidebar on tablets). Require
+        // its label together with unique dashboard content so an unselected Home item alone cannot match.
         val homeDockLabelVisible = homeLabels.any { label ->
             findObjectsSafely(device, By.text(label)).any { node -> visibleBoundsOnScreen(node, device) != null }
         }
@@ -729,13 +788,15 @@ class VisualReviewCaptureTest {
         SystemClock.sleep(700L)
         val fileName = "$name.png"
         val output = File(outputDir, fileName)
-        assertTrue("Could not capture $title.", device.takeScreenshot(output))
+        val profileLabel = if (captureProfile == "tablet") "Tablet" else "Phone"
+        val profileTitle = "$profileLabel · $title"
+        assertTrue("Could not capture $profileTitle.", device.takeScreenshot(output))
         assertTrue("Screenshot $fileName is empty.", output.length() > 0L)
-        markProgress("Saved $fileName")
+        markProgress("Saved $fileName for $profileLabel layout")
         manifest += JSONObject()
             .put("file", fileName)
-            .put("title", title)
-            .put("section", section)
+            .put("title", profileTitle)
+            .put("section", "$profileLabel · $section")
         Log.i("VisualReviewCapture", "Captured $fileName")
     }
 
